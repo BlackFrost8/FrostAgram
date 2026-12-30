@@ -1,47 +1,31 @@
-# Installation Guide
+# Installation guide
 
-## Option 1: Download a prebuilt APK
+There are no ready-made downloads yet. [Build from source](BUILD_FROM_SOURCE.md) makes an app from a
+copy of Instagram you supply.
 
-Go to the latest GitHub Release and download one of the APK files.
+## Which kind
 
-### Classic APK
+**Clone** (`--clone`) is installed next to the official Instagram, under a name of its own. Pick this
+one if you are not sure.
 
-Use this if you want FeurStagram to replace your current Instagram app.
+**Classic**, without that option, keeps Instagram's own package name and replaces it. Android only
+allows that after the official app was uninstalled, because the two are signed by different people.
 
-### Clone APK
+## Steps
 
-Use this if you want FeurStagram to be installed alongside the official Instagram app.
+1. Build the app, or get it from someone you trust.
+2. Install it. Android asks you to allow apps from this source first.
+3. Log in through Instagram as usual.
+4. Tap the FrostAgram icon at the top of your profile, next to the menu, to open its settings. Holding
+   the first icon of the bottom bar opens them too.
 
-## Option 2: Build it yourself
+## If something goes wrong
 
-If you prefer not to trust a prebuilt APK, follow the [build-from-source guide](BUILD_FROM_SOURCE.md).
+**The app does not install.** An app with the same package name and another signature is already there:
+the official Instagram, or a build signed with another key. Use the clone, or uninstall that one first.
 
-## Recommended installation flow
+**Your login and settings are gone after an update.** Android only keeps them for an update signed with
+the same key. Keep your keystore and use it for every build.
 
-1. Choose classic APK or clone APK.
-2. Download the APK from the official GitHub Releases page.
-3. Check the release notes for the supported Instagram version.
-4. Install the APK on your Android device.
-5. Log in through Instagram as usual.
-6. Tap the FeurStagram icon at the top of your profile, next to the menu to open FeurStagram settings (long-pressing the Home tab works too).
-7. Report issues on GitHub if something does not work.
-
-## Troubleshooting
-
-### Android blocks the installation
-
-Enable installation from unknown sources for your browser or file manager.
-
-### The app does not install
-
-Check whether you are installing the classic APK over an incompatible Instagram version.
-
-If you want to keep official Instagram installed, use the clone APK instead.
-
-### A feature is broken
-
-Check the latest issues and releases. Instagram updates may break patches.
-
-### You lose app data after reinstalling
-
-For builds you sign yourself, Android treats a different signing key as a different trusted installer. Reinstall with the same keystore to preserve existing app data, or uninstall the previous build first.
+**A feature stopped working.** Instagram moves things around between versions. Build with the version
+the patches were made for, named in the [changelog](../CHANGELOG.md).

@@ -1,4 +1,4 @@
-# How FeurStagram works
+# How FrostAgram works
 
 This page is for contributors and for anyone who wants to check what the patches change.
 For installing and using the app, see the [README](../Readme.md) and the [installation guide](INSTALL.md).
@@ -11,22 +11,26 @@ logic lives in compiled extension classes that are merged into the app.
 
 ## Settings hook
 A fingerprint matches the main tab-bar binder and injects a watcher on it. The
-watcher adds a FeurStagram button to the header of the user's own profile (the
+watcher adds a FrostAgram button to the header of the user's own profile (the
 one with the "Create" button on its left), just before the menu button, and puts
 it back on any layout pass where Instagram rebuilt the header; it carries the red
 update dot. It also resolves the
 tab ids via `Resources.getIdentifier(...)`, grabs the Home tab (or the first
 visible tab when Home is hidden) once laid out, and installs a long-press
 listener. Either one
-opens a full-screen Material dark page: content toggles plus a landing-page
-selector, all backed by `SharedPreferences` (`feurstagram_prefs`). The same
+opens the settings, full screen: a cellar wall with an alcove for each page
+(`CellarWall`), all backed by `SharedPreferences` (`feurstagram_prefs`). The same
 hook installs the navigation-tab/Notes/Instants hiders, the hidden-tab swipe
 skipper and the cold-start landing-page redirect.
 
-## Quoicouview mode
-When Quoicouview is enabled or Notes are blocked, the Direct inbox uses Instagram's
+## Cold Cellar
+When Cold Cellar is enabled, or Notes are blocked or behind their button, the Direct inbox uses Instagram's
 view-based list renderer, including on accounts assigned the fully Compose inbox.
 The renderer choice is applied both to view setup and data delivery.
+Instagram 458 also has a second Home page ("feed switcher", with "Following" and "For you" side by
+side), which its server gives to some accounts. Its stories tray is not the one described below, so
+while Cold Cellar is on, the method that makes the Home page returns the plain feed
+(`Quoicouview.keepsPlainHome`).
 The list uses an `IgRecyclerViewAdapter`: a list of models, each drawn by
 the row type registered for its class. The patch registers one more row type,
 `StoriesTrayRow`, in every such adapter (it is made a subclass of Instagram's
@@ -55,9 +59,215 @@ first, so it always gets the one with a tab pager and a Messages tab. The pager'
 pages load when first shown, so the feed's page is told to load right away, for
 launches that do not start on Home.
 
+## Quiet chats
+
+*Quiet chats* (`QuietChats.java`, `QuietChatsPatch.kt`) keeps chosen
+people off the Messages tab until they send something new. Nobody is blocked and nothing
+is sent to Instagram: messages arrive and notify as usual, only the list is shorter.
+
+- **State.** The patch hooks the method that builds one inbox row from its thread, and
+  reports the thread's key, title, Instagram's own unread check and its last-activity time.
+- **Filtering.** The patch also hooks the method that publishes the finished inbox list
+  (its `InboxViewModelGenerator.calculateAndApplyDiffUpdate` trace name survives). Rows
+  of quiet chats with nothing unread are taken out there, before the list is compared
+  with the one on screen, and upstream of both the view inbox and the Compose one.
+- **Search.** The same list carries the inbox's inline search results. While a search is
+  in progress it is left alone, which is how a quiet chat's history is found again; the
+  person's profile (*Message*) works too.
+- **Identity.** A one-to-one chat is stored by the other person's account id, a group by
+  its thread id, in the app's own preferences (`quiet_chats`). The chats offered on the
+  settings page are the ones the inbox has listed since the app started.
+- **Ghost mode.** With *Hide read receipts* on, Instagram keeps an opened chat unread.
+  The start of "mark as read" is hooked ahead of Ghost mode, so a quiet chat still leaves
+  the list once opened.
+- **Failure.** A chat whose state is unknown is shown. A signature that no longer matches
+  fails the build rather than hiding messages at run time.
+
+- **Quiet everyone.** One preference (`quiet_everyone`) applies the same rules to every
+  chat. The list of chosen chats is not touched. A second one (`quiet_everyone_until`) holds
+  the time it ends at, if it was started from the *Today* panel; whoever asks after that ends it.
+- **Set hours.** `FocusTimes.java` keeps the hours of *Settings → Focus* (`focus_times`) and tells
+  `isEveryone` whether it is one of them. Nothing runs in the background: that is read off the clock,
+  and the page looks again at the next change while the app is open. Ending focus by hand during set
+  hours lasts until these are over (`focus_skip_until`). `FocusSettings.java` is the page.
+- **Silence.** `AndroidCallsPatch.kt` sends every notification Instagram posts through `FocusSound.java`.
+  While everyone is quiet it is posted as part of a group that leaves the sound to its summary, as
+  Android's own library does for a silent one. Calls, uploads and services stay as they are.
+- **Stories.** `QuietStories.java` and `QuietStoriesPatch.kt` take the same people out of the
+  list the story tray is given, once everything they posted was watched. A picture stays until
+  the story viewer has closed into it, then the tray is refreshed. Quiet people whose stories
+  you also muted in Instagram stay out, since it never marks those as new. Your own entry is
+  never taken out, and a person's profile still shows their stories. Instagram also puts
+  people's highlights in the tray; those follow *Quiet everyone* and the two switches below.
+
+- **Everyone else's stories.** Two switches under *Feed → Stories* use the same
+  hooks for people who are not quiet: `hide_muted_stories` (on by default) leaves out those
+  Instagram marks as muted, `hide_watched_stories` those whose stories were all watched. Nothing
+  is muted or unmuted, and nothing is sent. Muted people are never shown, not with a new story,
+  not in a peek, and are not counted among the hidden. Muting someone only sets their mark, so
+  the list the tray was last given is looked over on every layout pass and asked for anew when
+  someone in it was muted since. Instagram's story viewer passes muted people over by itself.
+
+- **New stories.** Whether someone has a new story is only known from Instagram's answer to the
+  tray's request, which it sends when the feed comes back on screen. In Cold Cellar mode it never
+  does, so `FreshStories.java` sends it through the same way as pulling the page down: on
+  coming back to Messages when the last answer is over two minutes old, and every five minutes on it.
+  `Block.onRequest` tells it of each request for the tray, so Instagram's own (it sends one as the
+  app starts) counts too and is not repeated.
+
+- **More people.** Instagram gets the tray's people in groups, the next one when the tray is
+  scrolled. While fewer than four others are left, `QuietStories` asks for the next group itself,
+  with the call the scrolling makes, which does nothing when there is none or it is at it already.
+
+`tests/test_quiet_chats.py` covers these rules on a plain JVM.
+
+## Messages page
+*Messages* in the settings has five extras, all on by default and applied at once.
+`MessagesPage.java` looks the page up by Instagram's view ids on every layout pass and lays them
+in it; what follows Instagram's own views is moved just before each frame. A page without those
+ids stays as Instagram made it.
+
+- **Notes button** (`NotesButton.java`, `NotesButtonPatch.kt`). The inbox's list is a list of
+  models, each drawn by the row type registered for its class. `Hiders.onListUpdate` takes the
+  model of the notes out of the list and keeps it. The patch shows the extension the row types of
+  every list being set up, and it remembers the one for notes. The button has that row type create
+  and fill its own view in a card, so the notes, their updates and replying are Instagram's. If the
+  row type was never seen, the row stays in the list. Instants show under the buttons if they are
+  not blocked. Blocking *Notes* removes the button as well.
+- **Quiet chats button** (`QuietChatsButton.java`, `Pictures.java`). Under the notes button, while there is
+  anyone quiet or message requests have no other way in. Its card has a row for those, then lists the chosen chats, and with *Quiet everyone* the other hidden ones,
+  latest first. A dot on the button says there are requests. A tap sends Instagram's own link for a chat, `instagram://direct-thread`, to the
+  screen it is on, with the thread's id, or the person's when the inbox has not loaded their chat
+  yet. Pictures come from the address Instagram got for them and are kept in memory only.
+- **Day card** (`DayCard.java`, `UsageClock.java`). Only shown when all chats fit on the screen
+  with room left. The time is counted from when an Instagram screen is resumed until it is
+  paused, and seven days of it are kept in the app's preferences (`usage_day`, `usage_ms`,
+  `usage_past`). A tap opens `TodaySheet.java`: the week as bars (`WeekChart.java`), a daily goal
+  (`daily_goal`, in minutes), which draws a line on the card, and the focus timer.
+- **Cellar** (`CellarScene.java`, `CellarArt.java`). Takes the room between the last row (or the day card) and the tab
+  bar while any chat is off the page (`QuietChats.awayCount`), if there is enough of it. The more
+  room, the larger it is, up to two shelves, a second barrel and a stone floor. A jar per
+  chat, up to eighteen. What stands still is painted once into a bitmap; the lights, the lantern and the
+  mist are added with every third frame of the frost, or on their own twenty times a second without
+  it, or not at all when animations are turned off. It has no words. A tap opens the *Today* panel, and
+  every other touch is passed on to the list under the drawing, so that can be pulled to refresh. While everyone is quiet, Instagram's round "+" for older chats after the last
+  row is transparent.
+- **Caught-up note** (`CaughtUpNote.java`). In Cold Cellar mode only. It lies over the story tray
+  and follows its last picture; the tray's list stays Instagram's. `QuietStories` counts whom it
+  leaves out, and lets them through for five minutes after a tap, or until *Hide stories*
+  (`HideStoriesButton.java`), which has room under the stories for that time, or sits between
+  "Messages" and "Requests" when those show. People
+  muted in Instagram or chosen in *Quiet chats* are neither counted nor let through; those only
+  left out because their story was watched are.
+
+- **The line under the stories.** `StoriesTrayRow.Host` draws it, fading out at both ends.
+- **What Instagram puts above the chats** (`InboxHeader.java`, `InboxHeaderPatch.kt`). The search bar
+  and the words "Messages" and "Requests" are rows of the same list, and left out of it like a quiet
+  chat's. Two switches under *Instagram's own* bring them back (`inbox_search`, `inbox_heading`). The
+  patch finds the heading's model through the one section Instagram names `INBOX_HEADER`, and the
+  call its "Requests" makes, which the row in the quiet chats card uses.
+
+Chats, pictures and times the extension keeps in memory belong to one account. `QuietChats.onSession`
+drops them once a row is built for another one.
+
+`tests/test_messages_page.py` covers the time counter, `tests/test_quiet_chats.py` the peek and
+what the page is told about the list.
+
+## Rising frost
+*Look → Frost* has two switches, both on by default: the frost behind every
+page, and see-through bars.
+
+- **One frost** (`Frost.java`, `FrostParticles.java`). One particle per 9000 square dp of the
+  window, at most 90, always moving up, at the same speed on a 60 and a 120 Hz screen.
+- **Tiles.** Instagram paints the same colour (`#0C1014`) behind its pages, their lists and their
+  headers. On every layout pass, and as lists scroll, each plain background of exactly that colour
+  becomes a tile, also as the state or layer of another drawable. Shapes and drawings of Instagram's
+  own classes are drawn once into a 16-pixel bitmap to see whether they come down to it. A tile
+  paints the piece of the frost that belongs where its view is in the window. A tile is as solid as
+  the colour was, so a header still covers what scrolls under it, and the pieces meet without an
+  edge. It extends Android's `ColorDrawable`, since Instagram reads and sets colours on its own
+  backgrounds. Views that moved are drawn again before the frame, so the frost stands still while
+  pages slide over it.
+- **Compose screens** (`FrostBackdropPatch.kt`) paint backgrounds with one function. The patch finds
+  it through the chats of the inbox and has it leave the page's colour out; the view such a screen is
+  in is a tile. The light theme is not touched.
+- **Sheets and themed chats** keep what is behind them, with only the dust over it: sheets their
+  `#191C1F`, a chat the picture or gradient of its theme.
+- **Only the front one.** Instagram keeps several full-size layers on top of each other, and whole
+  pages behind the one that shows. `Frost.findFront` finds the view that fills the window in front of
+  everything, and what is behind it paints nothing. While a page slides or fades, all of them do.
+- **Rest.** Nothing moves while no tile can be seen, which includes anything else that fills the
+  window: a video, or a plain background of another colour, as behind a story.
+- **Glass bars** (`Glass.java`, `GlassBarsPatch.kt`). The pill behind the bottom bar is a drawing
+  class of Instagram's; the patch has it ask `Glass.drawBar` first, which darkens the page towards the
+  bottom instead. The colour of the search bar over the chats passes through `Glass.fieldColor`, and
+  changes with the next start. A bar Instagram makes see-through itself, as over a reel, is left alone.
+- **Dialogs** are windows of their own. When an activity loses the focus, the windows there are now are
+  looked through as well.
+
+`tests/test_messages_page.py` covers the frost's movement and which colours give way.
+
+## Watched stories
+Instagram keeps a record on the phone of how far each person's story was watched, and
+reports it to its server in batches. Two things could light a watched story's ring again:
+
+- **The clean-up on *Done*.** It wiped `pending_reel_seen_states_*` from the cache folder, the
+  reports not sent yet. `CacheCleaner` now leaves every `pending_*` file alone
+  (`tests/test_cache_cleaner.py`).
+- **Going back to the server's answer.** With each new tray, Instagram compares its record
+  with the server's, and gives up its own when the server stays behind for too long, as it
+  does when a report was lost or when Ghost mode holds it back. `QuietStoriesPatch.kt` removes
+  that step, so the record only moves forward.
+
+Instagram only knows whether an entry of the tray has something new once its stories are
+loaded, which after a start they are not. `QuietStories.onWatchedCheck` corrects two wrong
+answers, inside Instagram's own check, so the ring and the row always agree:
+
+- **Highlights** come without a time and count as new until opened. They are watched if the
+  record reaches their last picture, whose id holds when it was posted.
+- **Stories that never come.** The tray can announce a story its server then does not send. With
+  all the others watched, the time announced is kept in `stories_nothing_more` (account id and
+  time, for two days), and the person stays out until something newer is announced, or that
+  story does load.
+
+## "Set up on new device" pages
+These pages, which ask for the contacts and the location, are not Android's permission
+prompts. They are promotions chosen by Instagram's server (`ndx`, "new device experience"),
+sent again at each launch until the server hears that they were shown. That report most likely
+travels with the telemetry that *Block telemetry* stops. The popup patch hooks the methods that
+open a page sent by the server and skips those named `com.bloks.….ndx.…`, while *Instagram
+popups* are hidden. Access can still be given in Android's settings.
+
+## FrostAgram colours
+Instagram's look comes from four places, and `patches/display/` changes each at its source, so
+no screen has to be patched by itself. `FrostPalette.kt` decides what a colour becomes.
+
+- **Theme values** (`FrostResourcesPatch.kt`): named entries such as `igds_color_gradient_pink`
+  or `igds_color_link` in Instagram's styles, its few shared blues, and the drawings that hold
+  the gradient. The launch screen's logo is replaced here as well.
+- **Compose screens** (`FrostColorsPatch.kt`): newer screens do not read the styles. Their light
+  and dark themes are classes that pick from three palettes; the patch finds them by that and
+  changes what they pick, not the palettes, which the story tools use too.
+- **Gradients in code**: lists of colours made only of the brand's, from its purple or pink to
+  its red or yellow. Longer lists are palettes to pick from and stay.
+- **Story rings**: Instagram's server can send a ring's colours, so they are only known while the
+  app runs. `FrostColors.ringColor` takes the place of `Color.parseColor` where rings read them.
+
+- **Pages laid out by the server**, such as most of Instagram's settings, bring their colours along as
+  text. One function reads them all; `FrostColors.screenColor` has the last word on what it returns.
+
+`tests/test_frost_colors.py` covers the rings and those pages, and that the extension and the patches use the
+same ramp.
+
+- **Greys.** `FrostPalette.grey` tints the dark greys of the palette, except those that end up in what
+  you post; `Glass.grey` does the same for the backgrounds of Compose screens.
+- **Illustrations** (`FrostArt.java`) are not in the app: Instagram downloads them into a drawing class
+  of its own as they are shown. Each is sampled once it has arrived, and recoloured with a colour
+  matrix if the brand's gradient is all the colour it has.
+
 ## Content response filtering
 Instagram sends requests through its own Tigon transport, with its own authentication,
-parameters, scheduling and retries. FeurStagram no longer throws a network error to
+parameters, scheduling and retries. FrostAgram no longer throws a network error to
 hide a surface. After a successful response arrives, an incremental JSON filter
 empties the root content lists for surfaces the user blocked, retaining metadata and
 security messages. Pagination flags for an emptied surface are disabled locally to
@@ -70,7 +280,7 @@ chunk boundaries without buffering a full response. Non-success HTTP responses p
 through unchanged. Parse hooks also suppress home feed units and story-tray entries.
 
 ## Telemetry blocking
-With **Block telemetry** on (the default, *Privacy* page of the settings), the
+With **Block telemetry** on (the default, *Privacy* in the settings), the
 requests that upload Instagram's usage analytics are cancelled as they start, the
 way a network failure would: the Pigeon/Falco event batches (`/pigeon_nest`,
 `/logging_client_events` on graph.instagram.com and graph.facebook.com), the
@@ -82,7 +292,7 @@ Instagram's native behaviour, and read receipts and story views are left to the
 ghost-mode options. The toggle is independent of **Ads** and is not frozen by the
 permanent lock. Turning it off restores Instagram's own telemetry.
 
-FeurStagram adds no synthetic views, interactions, heartbeat requests or background
+FrostAgram adds no synthetic views, interactions, heartbeat requests or background
 polling. This does not establish why an account was restricted, and does not
 guarantee protection from restrictions.
 
@@ -97,6 +307,17 @@ its "unknown FeedItem type" branch and drops it — no crash. Ad/promo units are
 gated on the **Ads** toggle, suggested/netego units on the **Suggested
 accounts** toggle.
 
+Reels in the feed are ordinary posts (`media_or_ad`) or suggested ones (`explore_story`); only the
+media says what it is. The media parser hands every `product_type` it reads to `Block`, and a unit
+whose media said `clips` ends up empty when **Reels** is blocked, the way a sponsored one does for
+**Ads**. Not while Home is hidden, as in Cold Cellar mode: its page is kept alive, and with too few
+posts its loading circle would never stop. The parser tells its fields apart by the hash of their names, so the patch finds the branch
+by the hash of `product_type`.
+
+## Stored reels
+Instagram keeps the last reels it got for the Reels tab in the account's preferences, among settings
+that have to stay. `ReelsCachePatch.kt` makes that one read return nothing while **Reels** is blocked.
+
 ## Following feed only
 A fingerprint matches the main-feed request class (by its debug-string shape)
 and rewrites the request's `pagination_source` header from the recommended feed
@@ -104,11 +325,20 @@ to `following`, so the Home Feed returns only accounts you follow. The header
 field is obfuscated, so it is resolved dynamically each build rather than
 hardcoded. Gated on the **Following feed only** toggle.
 
+## Clean links
+
+Instagram's server ends every link in a code of the account it is made for (`igsh`, `cnvx`
+and the like: a few letters and digits in Base64, which is how it is recognised under a new name).
+`LinkFilter.java` takes it out of the answers that hold a link to share, and `CleanLinks.java` out
+of what Instagram copies or hands to another app: `AndroidCallsPatch.kt` replaces those calls of
+Android's all over Instagram. Only links to Instagram and Threads are touched, and only the parts
+known to track. `tests/test_response_filter.py` covers them.
+
 ## Deep-link signature bypass
 Instagram checks that the running APK is signed by Meta before it follows a deep
-link into its own content. A re-signed FeurStagram build fails that check, so
+link into its own content. A re-signed FrostAgram build fails that check, so
 shared links (posts, reels, profiles) silently dropped to the home feed. A patch
-adds FeurStagram's own signing key to Instagram's two signing-certificate trust
+adds FrostAgram's own signing key to Instagram's two signing-certificate trust
 checks, so it treats the build as genuine and deep links resolve normally. Every
 other app keeps Instagram's answer: trusting every key made the Android share
 sheet look like a Meta app, which Instagram's "share externally" scope removes
@@ -140,10 +370,33 @@ Instagram's original colour mode through untouched. It hooks the framework
 
 Suggested accounts mixed into the story tray are not a separate request: they arrive as
 `reel_type: "suggested_user"` entries of the tray response itself. A parse-layer hook drops
-them when *Suggested accounts* is blocked, the same way feed ads are filtered.
+them when *Suggestions* is hidden, the same way feed ads are filtered.
 `/discover/surface_with_su/` is deliberately left alone: the same response carries a
 profile's mutual followers, and the "Mutual" tab of its follower lists never loads once
 the suggestions in it are emptied.
+
+## Accounts to follow back
+
+When few chats are listed, Instagram fills the Messages page with people: "Accounts to follow
+back" (`people_who_follow_you`), `suggested_accounts_to_follow` and `message_suggestions`. They
+come by GraphQL, so there is no path to filter. `InboxSuggestionsPatch.kt` finds the method that
+gets them by its two log events, and from it the two that hand the answer to the page. Those take
+null for "nobody", which `Block.filterInboxPeople` returns while *Suggestions* is hidden,
+except for `pending_follow_requests`: people who asked to follow you.
+
+The notifications page gets its accounts to follow within its own answer, `/news/inbox/`. There
+only the fields `aymf` and `text_post_app_aysf` are replaced, with `null`, which its parser reads
+as a page without them. Notifications and paging stay as sent. `tests/test_response_filter.py`
+covers both.
+
+## Button press
+
+`Press.java` gives a view a `StateListAnimator`, so Android itself starts and ends the movement
+with the pressed state, scrolling and long presses included. `ButtonPressPatch.kt` calls it from
+`setPressed()` of Instagram's standard button (`IgdsButton`); the bottom bar's icons get it on a
+layout pass. Buttons Instagram draws with Compose are not views and keep their own. The frost of a
+click is drawn in the window's overlay and takes no part in layout or touches.
+`tests/test_messages_page.py` covers the spring.
 
 ## Content response paths
 
@@ -154,14 +407,18 @@ These requests remain enabled; their responses are filtered.
 | `/feed/timeline/` | Home feed posts | Yes |
 | `/feed/reels_tray` | Stories tray | Yes |
 | `/discover/topical_explore` | Explore tab content | Yes |
-| `/clips/home/`, `/clips/discover`, `/clips/get_blend_medias/` | Reels feed + discovery + Blend reels | Yes |
+| `/news/inbox/` | Accounts to follow on the notifications page (nothing else in it) | Yes |
+| `/clips/home/`, `/clips/homecoming`, `/clips/discover`, `/clips/connected/`, `/clips/media_notes/`, `/clips/get_blend_medias/`, `/clips/clips_from_suggested_users/`, `/clips/breaking_creators_clips/` | Reels tab ("For you", "Following", "Friends"), what follows a reel opened elsewhere, Blend reels | Yes |
 | `/discover/ayml/`, `/discover/sectioned_ayml/`, `/discover/chaining/`, `/discover/recommended_accounts_for_category/`, `/discover/suggested_businesses/`, `/discover/recs_from_friends_suggestions/`, `/discover/recs_from_friends_user_info/`, `/discover/fetch_suggestion_details/`, `/discover/account_discovery/`, `/discover/reshare_suggestions/`, `/fbsearch/accounts_recs/`, `/friendships/feed_favorites_suggestions/`, `/friendships/share_to_friends_story_suggested_users/`, `/direct_v2/search_friending_suggestions/`, `/business/discovery/suggest_business/` | Suggested-account recommendations (profile "Suggested for you", stories-tray injected accounts, search null-state recs, post-follow chaining, friend/business suggestions) | Yes |
 | `/api/v1/ads/` (all `ads/*`, including `async_ads`, the ads injected between Reels and Stories), `/feed/injected_reels_media*` (story ads), `/feed/async_ads_ranking/`, `/feed/shop_everything_feed_of_ads*`, `/feed/user_interests_contextual_feed_of_ads/`, `/discover/chaining_experience_contextual_ads/`, `/discover/chaining_experience_notification_ads/`, `/direct_v2/ads_for_ctd_ads_thread_view/`, `/direct_v2/should_show_ad_responses_tab/`, `/profile_ads/get_profile_ads/`, `/stories/stories_high_intent_discovery_ads/`, `/stories/stories_intent_aware_ads/`, `/commerce/product_collections/ads_collection_page/` | Sponsored ads injected into the feed, stories, profile, DMs, Explore chaining and commerce | Yes |
 Note: despite the name, `/feed/reels_tray` is the stories tray endpoint in Instagram internals.
 
 Content selection is restricted to Instagram hosts and uses `String.contains()` on the URI path. Instagram changes URL shapes over time; adjust the rules in `extensions/.../Block.java` if a block stops matching.
 
-## FeurStagram release revisions
+## Release revisions
+
+This comes from FeurStagram and only matters once there are releases: `Project.REPO` names the
+repository to look at, and nothing asks for updates while it is empty.
 
 A numeric suffix such as `v455-0-0-51-72-1` identifies a new patch release on the
 same Instagram base. `ReleaseVersion` maps that base to the revised updater identity;
@@ -172,47 +429,60 @@ release identity until explicitly revised.
 ## Project structure
 
 ```
-FeurStagram/
+FrostAgram/
 ├── build.sh                      # Build the bundle and apply it to an APK
 ├── patches/                      # Patches (Kotlin): where to inject, by fingerprint
-│   └── src/main/kotlin/com/feurstagram/patches/
+│   └── src/main/kotlin/com/frostagram/patches/
 │       ├── network/              # Response filtering + feed-item filter + following-feed
 │       ├── settings/             # Settings entry points (tab bar) + Back history
 │       ├── quoicouview/          # Stories tray as a row of the Direct inbox
 │       ├── signature/            # Signing-cert trust bypass (deep links)
-│       ├── display/              # Force SDR (disable Instagram's forced HDR window)
+│       ├── display/              # Force SDR, grayscale, FrostAgram colours
+│       ├── system/               # Notifications and links on their way to Android
 │       ├── debug/                # ADB settings bridge (dev only, --debug)
 │       └── clone/                # Side-by-side package/label rename
 └── extensions/                   # Runtime code (Java), compiled and merged in
-    └── .../com/feurstagram/extension/
+    └── .../com/frostagram/extension/
         ├── Block.java            # URI blocking rules + feed-item type filter
         ├── LimitFeed.java        # Following-feed header rewrite
         ├── Config.java           # SharedPreferences toggles + permanent lock
-        ├── Settings.java         # Settings dialog
-        ├── Display.java          # Window colour-mode control (Force dark / SDR)
+        ├── Settings.java         # Settings: pages, rows, buttons, type
+        ├── CellarWall.java       # The front page of the settings: alcoves on shelves
+        ├── Lantern.java          # The lantern over it
+        ├── CellarSwitch.java     # The switch
+        ├── Display.java          # Window colour-mode control (No HDR)
+        ├── FrostColors.java      # Colours of story rings
+        ├── Frost.java            # The frost behind every page
+        ├── MessagesPage.java     # Extras of the Messages page (card, note, button)
+        ├── NotesButton.java      # Notes in a card opened from a button
+        ├── QuietChatsButton.java # The list of quiet chats, opened from a button
+        ├── FocusTimes.java       # Set hours of focus
+        ├── FocusSound.java       # Silent notifications during focus
+        ├── CleanLinks.java       # Links without the code of who shared them
+        ├── Project.java          # Name, version, repository and credits
         ├── Hiders.java           # Nav-tab / Notes / Instants hiders + landing redirect
         ├── HiddenTabSwipeSkipper.java  # Keeps swipes off hidden tabs' pages
-        ├── Quoicouview.java      # Quoicouview mode: inbox row hooks + story launch
+        ├── Quoicouview.java      # Cold Cellar mode: inbox row hooks + story launch
         ├── StoriesTrayRow.java   # The inbox row type that holds the stories tray
-        ├── QuoicouviewIntro.java # One-time card presenting Quoicouview mode
+        ├── QuoicouviewIntro.java # One-time card presenting Cold Cellar mode
         ├── DebugBridge.java      # Dev-only ADB bridge over the settings (--debug builds)
-        └── UpdateChecker.java    # On-launch GitHub release check
+        └── UpdateChecker.java    # On-launch GitHub release check (off without a repository)
 ```
 
 ## Design
 
-FeurStagram's own screens follow Material 3 Expressive in a monochrome dark scheme —
-white is the only accent, and everything is built in code because the mod has no
-resources of its own. The tokens, shapes, type scale, component rules and the
+FrostAgram's own screens are part of one cold cellar, in black with cyan as the only
+accent, and everything is drawn in code because the mod has no resources of its own
+but its font. The tokens, shapes, type scale, component rules and the
 window-inset requirements are written down in [DESIGN.md](DESIGN.md); read it
 before changing or adding any UI.
 
 ## Debugging
 
-Blocked requests surface as `java.io.IOException: Blocked by FeurStagram` in
+Blocked requests surface as `java.io.IOException: Blocked by FrostAgram` in
 logcat:
 ```bash
-adb logcat | grep "Blocked by FeurStagram"
+adb logcat | grep "Blocked by FrostAgram"
 ```
 
 ## Updating for new Instagram versions

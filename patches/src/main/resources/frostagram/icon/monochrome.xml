@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The FrostAgram icon in one colour, for Android's themed icons. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:pathData="M44.6 30.6H63.4A14 14 0 0 1 77.4 44.6V63.4A14 14 0 0 1 63.4 77.4H44.6A14 14 0 0 1 30.6 63.4V44.6A14 14 0 0 1 44.6 30.6Z" android:strokeWidth="3.9" android:strokeColor="#ffffffff" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M54 48.1A5.9 5.9 0 1 1 53.99 48.1Z" android:strokeWidth="2.9" android:strokeColor="#ffffffff" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <group android:pivotX="54" android:pivotY="54" android:rotation="0">
+        <path android:pathData="M54 47.6V35.9M49.3 37.3L54 42L58.7 37.3" android:strokeWidth="2.9" android:strokeColor="#ffffffff" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    </group>
+    <group android:pivotX="54" android:pivotY="54" android:rotation="60">
+        <path android:pathData="M54 47.6V35.9M49.3 37.3L54 42L58.7 37.3" android:strokeWidth="2.9" android:strokeColor="#ffffffff" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    </group>
+    <group android:pivotX="54" android:pivotY="54" android:rotation="120">
+        <path android:pathData="M54 47.6V35.9M49.3 37.3L54 42L58.7 37.3" android:strokeWidth="2.9" android:strokeColor="#ffffffff" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    </group>
+    <group android:pivotX="54" android:pivotY="54" android:rotation="180">
+        <path android:pathData="M54 47.6V35.9M49.3 37.3L54 42L58.7 37.3" android:strokeWidth="2.9" android:strokeColor="#ffffffff" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    </group>
+    <group android:pivotX="54" android:pivotY="54" android:rotation="240">
+        <path android:pathData="M54 47.6V35.9M49.3 37.3L54 42L58.7 37.3" android:strokeWidth="2.9" android:strokeColor="#ffffffff" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    </group>
+    <group android:pivotX="54" android:pivotY="54" android:rotation="300">
+        <path android:pathData="M54 47.6V35.9M49.3 37.3L54 42L58.7 37.3" android:strokeWidth="2.9" android:strokeColor="#ffffffff" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    </group>
+    <path android:pathData="M69.6 36.2A2.2 2.2 0 1 1 69.59 36.2Z" android:fillColor="#ffffffff" />
+</vector>

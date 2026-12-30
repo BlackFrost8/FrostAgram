@@ -4,8 +4,7 @@ These changes cannot be applied from the repository files alone. Apply them manu
 
 ## About
 
-- Description: `Instagram without Reels, feed or ads: an open-source, updatable Instagram app for Android that keeps DMs and stories.`
-- Website: `https://jean-voila.github.io/FeurStagram/`
+- Description: `Instagram as a quiet place for the people you know: messages and stories first, real focus, no feed, Reels or ads. Open-source patches for Android.`
 
 ## Topics
 
@@ -34,22 +33,15 @@ focus
 mental-health
 ```
 
-Compared with the current topics, this drops `android-application` (same audience as
-`android-app`) and adds `apk`, `open-source` and `morphe`.
+## Update check
 
-## Social preview
-
-Use this image as the GitHub repository social preview:
-
-```txt
-assets/social-preview.png
-```
+`Project.REPO` in the extension is empty, which turns off everything about updates. Once there are
+releases, put the repository's `owner/name` there.
 
 ## Discussions
 
 Enabling GitHub Discussions gives questions and feature ideas a place outside the
-issue tracker. Unlike the Discord server, Discussions pages are indexed by search
-engines. Suggested categories: Q&A, Ideas, Show and tell.
+issue tracker. Suggested categories: Q&A, Ideas, Show and tell.
 
 ## Releases
 

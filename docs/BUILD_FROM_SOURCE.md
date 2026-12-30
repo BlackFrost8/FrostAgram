@@ -1,7 +1,7 @@
 # Build from source
 
-This guide explains how to build FeurStagram yourself. Building from source lets
-you inspect the patches and avoid trusting a prebuilt APK.
+This guide explains how to build FrostAgram yourself. Building from source lets
+you inspect the patches and trust nobody else's build.
 
 ## Requirements
 
@@ -20,8 +20,8 @@ you inspect the patches and avoid trusting a prebuilt APK.
 
 1. Clone the repository.
    ```sh
-   git clone https://github.com/jean-voila/FeurStagram.git
-   cd FeurStagram
+   git clone <address of this repository> FrostAgram
+   cd FrostAgram
    ```
 
 2. Build and apply the patches to your Instagram APK.
@@ -36,18 +36,18 @@ you inspect the patches and avoid trusting a prebuilt APK.
 
 3. Install the signed result (if you did not pass `--install`).
    ```sh
-   adb install -r feurstagram.apk
+   adb install -r frostagram.apk
    ```
 
 ## Development on a phone
 
-Build and install **FeurStagram Dev** with `--dev --install`.
+Build and install **FrostAgram Dev** with `--dev --install`.
 
 ```sh
 ./build.sh instagram.apk --dev --install
 ```
 
-`--dev` produces `feurstagram-dev.apk` with the package
+`--dev` produces `frostagram-dev.apk` with the package
 `com.instagram.android.feurstagram.dev` and its own app data and sign-in session.
 Use a dedicated Instagram test account and keep the same signing key across
 builds so `adb install -r` preserves the session. Add `--debug` for the optional
@@ -55,10 +55,11 @@ ADB debug bridge. Update the development app by rebuilding with `--dev`.
 
 ## Signing
 
-The bundle is signed during the build. Set `FEURSTAGRAM_KEYSTORE_PASS` (and
-optionally `FEURSTAGRAM_KEY_PASS`) to sign with `feurstagram.keystore`;
-otherwise a throwaway keystore is generated. Do not commit your keystore, and
-keep the same one to reinstall without losing app data.
+The bundle is signed during the build. Set `FROSTAGRAM_KEYSTORE_PASS` (and
+optionally `FROSTAGRAM_KEY_PASS`) to sign with `frostagram.keystore`; otherwise
+the patcher makes a key of its own in `tools/morphe-data/` and goes on using that.
+Do not commit your keystore, and keep it: Android only installs an update over the
+app, with your login and settings, if both are signed with the same key.
 
 ## Notes
 

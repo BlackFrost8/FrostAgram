@@ -17,7 +17,7 @@ CONTENT = set("feed_items items items_with_ads tray reels reels_media medias med
 PAGING = set("more_available has_more has_next_page is_more_available more_available_ad_media".split())
 
 HARNESS = r'''
-package com.feurstagram.extension;
+package com.frostagram.extension;
 import java.io.*;
 import java.net.URI;
 import java.nio.*;
@@ -49,7 +49,138 @@ public class Harness {
             System.out.println(Base64.getEncoder().encodeToString(out.toByteArray()));
         }
     }
+    /** A group of people as the inbox gets them. */
+    public static class Group { final String name; Group(String name) { this.name = name; } public String getName() { return name; } }
+    static String activity(String body, int size) throws Exception {
+        Object dispatcher = new Object();
+        Request request = new Request("https://i.instagram.com/api/v1/news/inbox/?mark_as_seen=false");
+        ResponseFilter.onResponse(dispatcher, new Response(200), request);
+        byte[] bytes = data(body);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        for (int offset = 0; offset < bytes.length; offset += size) {
+            ByteBuffer part = ResponseFilter.onBody(dispatcher, request,
+                    ByteBuffer.wrap(bytes, offset, Math.min(size, bytes.length - offset)).slice());
+            while (part.hasRemaining()) out.write(part.get());
+        }
+        ResponseFilter.onComplete(dispatcher);
+        return out.toString("UTF-8");
+    }
+    /** Accounts to follow (back): on the activity page and under the chats. */
+    static void follows() throws Exception {
+        String news = "{\"new_stories\":[{\"args\":{\"aymf\":{\"kept\":1}}}],\"items\":[1],\"more_available\":true,\"next_max_id\":\"5\",";
+        String body = news + "\"aymf\":{\"items\":[{\"user\":\"}]\"}]},\"text_post_app_aysf\":{\"a\":[]},\"friend_request_stories\":[2]}";
+        for (int size : new int[]{1, 7, 4096}) {
+            String result = activity(body, size);
+            if (!result.equals(news + "\"aymf\":null,\"text_post_app_aysf\":null,\"friend_request_stories\":[2]}")) throw new AssertionError(result);
+        }
+        if (Block.hidesResponse(URI.create("https://i.instagram.com/api/v1/business/branded_content/news/inbox/"))) throw new AssertionError("another inbox");
+        List<?> back = Arrays.asList(new Group("people_who_follow_you")), requests = Arrays.asList(new Group("pending_follow_requests"));
+        if (Block.filterInboxPeople(back) != null) throw new AssertionError("follow back");
+        if (Block.filterInboxPeople(Arrays.asList(new Group("suggested_accounts_to_follow"), new Group("pending_follow_requests"))) != null) throw new AssertionError("only the first group counts");
+        if (Block.filterInboxPeople(requests) != requests) throw new AssertionError("requests are no suggestion");
+        if (Block.filterInboxPeople(Arrays.asList("odd")) != null || Block.filterInboxPeople(new ArrayList<>()) != null || Block.filterInboxPeople(null) != null) throw new AssertionError("odd groups");
+        Config.block = false;
+        if (Block.filterInboxPeople(back) != back || !activity(body, 9).equals(body)) throw new AssertionError("suggestions allowed");
+        Config.block = true;
+    }
+    /** One feed unit as its parser goes through it: the type, then what its media says of itself. */
+    static boolean kept(String unit, String product) {
+        if (!unit.equals(Block.replaceFeedItemType(unit))) return false;
+        Block.onProductType(product);
+        Object media = new Object();
+        return Block.filterFeedMedia(media) == media;
+    }
+    static void reels() {
+        String api = "https://i.instagram.com/api/v1/clips/";
+        String[] pages = {"home/", "homecoming/", "homecoming/stream/", "discover/", "discover/stream/", "discover/social/",
+            "connected/", "media_notes/", "get_blend_medias/", "clips_from_suggested_users/", "breaking_creators_clips/"};
+        String[] asked = {"items/", "item/", "user/", "music/", "effect/", "direct_thread_clips/", "drafts/", "autoplay_configs/",
+            "write_seen_state/", "mashup/attribution_feed/"};
+        Config.only = "Reels";
+        for (String page : pages) if (!Block.hidesResponse(URI.create(api + page))) throw new AssertionError("Reels page " + page);
+        for (String page : asked) if (Block.hidesResponse(URI.create(api + page))) throw new AssertionError("asked for " + page);
+        if (kept("media_or_ad", "clips") || kept("explore_story", "clips") || kept("clips_netego", "clips"))
+            throw new AssertionError("reels in the feed");
+        // The unit after a reel starts afresh, and one without media says nothing.
+        if (!kept("media_or_ad", "feed") || !kept("media_or_ad", null) || !kept("explore_story", "carousel_container"))
+            throw new AssertionError("posts go with the reels");
+        Config.home = false;
+        if (!kept("media_or_ad", "clips") || !kept("explore_story", "clips")) throw new AssertionError("a feed nobody sees stays full");
+        Config.home = true;
+        if (Block.storedReels("[1]") != null) throw new AssertionError("stored reels");
+        Config.only = "Ads";
+        for (String page : pages) if (Block.hidesResponse(URI.create(api + page))) throw new AssertionError("Reels are on: " + page);
+        if (!kept("media_or_ad", "clips") || !kept("explore_story", "clips") || !kept("clips_netego", "clips")
+            || !"[1]".equals(Block.storedReels("[1]"))) throw new AssertionError("Reels are on");
+        Config.only = null;
+    }
+    static void same(String got, String want) { if (!want.equals(got)) throw new AssertionError(got + " is not " + want); }
+    /** One answer of Instagram's server, in pieces of this many bytes. */
+    static String answer(String path, String body, int size) throws Exception {
+        Object dispatcher = new Object();
+        Request request = new Request("https://i.instagram.com/api/v1" + path);
+        ResponseFilter.onResponse(dispatcher, new Response(200), request);
+        byte[] bytes = data(body);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        for (int offset = 0; offset < bytes.length; offset += size) {
+            ByteBuffer part = ResponseFilter.onBody(dispatcher, request,
+                    ByteBuffer.wrap(bytes, offset, Math.min(size, bytes.length - offset)).slice());
+            while (part.hasRemaining()) out.write(part.get());
+        }
+        ResponseFilter.onComplete(dispatcher);
+        return out.toString("UTF-8");
+    }
+    /** Links without the code of who shared them. */
+    static void links() throws Exception {
+        String post = "https://www.instagram.com/p/AbC-1_/", code = "igsh=MWx5==";
+        String[][] links = {
+            {post + "?" + code, post}, {post + "?utm_source=ig_web_copy_link&" + code, post},
+            {post + "?img_index=3&" + code, post + "?img_index=3"}, {post + "?" + code + "&img_index=3", post + "?img_index=3"},
+            {post, post}, {post + "?img_index=3", post + "?img_index=3"}, {post + "?" + code + "#top", post + "#top"},
+            {post + "#a?" + code, post + "#a?" + code},
+            {"https://www.instagram.com/stories/anna/312?story_media_id=312_9&igshid=x", "https://www.instagram.com/stories/anna/312?story_media_id=312_9"},
+            {"https://www.threads.com/@anna/post/X?xmt=AQ&slof=1", "https://www.threads.com/@anna/post/X"},
+            {"https://ig.me/j/Ab/?igsh=x", "https://ig.me/j/Ab/"}, {"HTTPS://Instagram.com/p/a?IGSH=x", "HTTPS://Instagram.com/p/a"},
+            {"https://example.com/?igsh=1&utm_source=x", "https://example.com/?igsh=1&utm_source=x"},
+            {"https://notinstagram.com/?igsh=1", "https://notinstagram.com/?igsh=1"},
+            {"https://instagram.com.evil.test/?igsh=1", "https://instagram.com.evil.test/?igsh=1"},
+            {"https://www.instagram.com/?igshx=1&u=igsh", "https://www.instagram.com/?igshx=1&u=igsh"},
+            {"https://www.instagram.com/anna?cnvx=x", "https://www.instagram.com/anna"},
+            {"https://www.instagram.com/anna?new=YWJjMTIzZGVmNDU2", "https://www.instagram.com/anna"},
+            {"https://www.instagram.com/p/a/?img_index=2&new=MWQ1ZGUxMzBkMA%3D%3D", "https://www.instagram.com/p/a/?img_index=2"},
+            {"https://www.instagram.com/explore/search/?q=YWJjMTIz&hl=en&id=3141592653589793", "https://www.instagram.com/explore/search/?q=YWJjMTIz&hl=en&id=3141592653589793"},
+            {"Look: " + post + "?" + code + " and\n" + post + "?" + code + " (nice)", "Look: " + post + " and\n" + post + " (nice)"},
+            {"igsh=1 for me?", "igsh=1 for me?"}, {"", ""}};
+        for (String[] link : links) same(CleanLinks.clean(link[0]).toString(), link[1]);
+        CharSequence untouched = new StringBuilder("no link ? igsh=1");
+        if (CleanLinks.clean(untouched) != untouched || CleanLinks.clean(null) != null) throw new AssertionError("changed for nothing");
+        same(CleanLinks.newPlainText("l", post + "?" + code).text.toString(), post);
+        android.content.Intent send = new android.content.Intent();
+        send.putExtra("android.intent.extra.TEXT", post + "?" + code);
+        same(CleanLinks.createChooser(send, "t").getCharSequenceExtra("target").toString(), post);
+        if (CleanLinks.createChooser(null, "t") == null) throw new AssertionError("a chooser for nothing");
+
+        // As the server writes them: slashes and ampersands may be escaped, and an answer comes in pieces.
+        String raw = "{\"a\":\"x\\\"?igsh=1\",\"permalink\":\"https:\\/\\/www.instagram.com\\/p\\/a\\/?img_index=2\\u0026igsh=Zz==\",\"n\":[1],\"t\":\"é😃 https://a.b\\/\"}";
+        String want = "{\"a\":\"x\\\"?igsh=1\",\"permalink\":\"https://www.instagram.com/p/a/?img_index=2\",\"n\":[1],\"t\":\"é😃 https://a.b\\/\"}";
+        StringBuilder big = new StringBuilder("{\"t\":\"https://a.b/");
+        for (int i = 0; i < 9000; i++) big.append("0123456789");
+        big.append("\\\"\"}");
+        for (int size : new int[]{1, 2, 7, 4096}) {
+            same(answer("/media/12_3/permalink/", raw, size), want);
+            same(answer("/third_party_sharing/get_story_item_to_share_url/", raw, size), want);
+            same(answer("/media/12_3/info/", raw, size), raw);
+            same(answer("/third_party_sharing/x/", big.toString(), size), big.toString());
+        }
+        Config.clean = false;
+        same(answer("/media/12_3/permalink/", raw, 4096), raw);
+        same(CleanLinks.clean(post + "?" + code).toString(), post + "?" + code);
+        Config.clean = true;
+    }
     static void lifecycle() throws Exception {
+        follows();
+        links();
+        reels();
         String content = "{\"feed_items\":[{\"secret\":1}],\"more_available\":true,\"status\":\"ok\"}";
         for (int status : new int[]{200, 400, 401, 403, 429, 500}) {
             Object dispatcher = new Object();
@@ -97,6 +228,16 @@ public class Harness {
         field.setAccessible(true);
         ResponseFilter.onComplete(b);
         if (!((Map<?,?>) field.get(null)).isEmpty()) throw new AssertionError("active states remain");
+        // A page emptied just now explains what Instagram complains about, a list of accounts does not.
+        java.lang.reflect.Field hidden = Block.class.getDeclaredField("sPageHidden");
+        hidden.setAccessible(true);
+        for (String path : new String[]{"/api/v1/discover/ayml/", "/api/v1/clips/discover/stream/"}) {
+            hidden.set(null, 0L);
+            Block.onHidden(path);
+            if (Block.hidPageJustNow() != path.contains("clips")) throw new AssertionError("wrong about " + path);
+        }
+        hidden.set(null, System.nanoTime() - 5_000_000_000L);
+        if (Block.hidPageJustNow()) throw new AssertionError("a page hidden long ago");
         System.out.println("HTTP errors, toggles, hosts, telemetry, concurrency and cleanup: OK");
     }
 }
@@ -108,9 +249,9 @@ class ResponseFilterTests(unittest.TestCase):
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
         cls.build = Path(cls.tmp.name)
-        src = ROOT / "extensions/extension/src/main/java/com/feurstagram/extension"
+        src = ROOT / "extensions/extension/src/main/java/com/frostagram/extension"
         for name in ("JsonContentFilter.java", "Block.java", "ResponseFilter.java", "LimitFeed.java", "Ghost.java",
-                     "Comments.java"):
+                     "Comments.java", "CleanLinks.java", "LinkFilter.java"):
             text = (src / name).read_text()
             # Stand in for the two direct field-read bridges resolved by Morphe.
             text = text.replace("static URI requestUri(Object request) { return null; }",
@@ -119,12 +260,29 @@ class ResponseFilterTests(unittest.TestCase):
                                 "static int responseStatus(Object response) { return ((Harness.Response)response).status; }")
             (cls.build / name).write_text(text)
         (cls.build / "Harness.java").write_text(HARNESS)
-        (cls.build / "Config.java").write_text("package com.feurstagram.extension; class Config { static boolean block=true;"
+        (cls.build / "Config.java").write_text("package com.frostagram.extension; class Config { static boolean block=true, home=true, clean=true; static String only;"
+            + "static boolean areLinksCleaned() { return clean; }"
+            + "static boolean isHomeTabShown() { return home; }"
             + "static boolean isFollowingFeedOnly() { return true; }"
             + "static boolean getBlocked(String key, boolean value) { return value; }"
-            + "".join(f"static boolean is{x}Blocked() {{ return block; }}" for x in
+            + "".join(f'static boolean is{x}Blocked() {{ return only == null ? block : only.equals("{x}"); }}' for x in
                       ("Feed", "Stories", "Explore", "Reels", "Suggested", "Ads", "Telemetry", "Comments")) + "}")
-        (cls.build / "DebugBridge.java").write_text("package com.feurstagram.extension; class DebugBridge {"
+        for name, text in {
+            "ClipData": "public class ClipData { public CharSequence text; public static ClipData newPlainText(CharSequence l, CharSequence t) {"
+                        "ClipData c = new ClipData(); c.text = t; return c; } }",
+            "IntentSender": "public class IntentSender { }",
+            "Intent": "public class Intent { public static final String EXTRA_TEXT = \"android.intent.extra.TEXT\";"
+                      "java.util.Map<String, CharSequence> extras = new java.util.HashMap<>();"
+                      "public CharSequence getCharSequenceExtra(String k) { return extras.get(k); }"
+                      "public Intent putExtra(String k, String v) { extras.put(k, v); return this; }"
+                      "public static Intent createChooser(Intent t, CharSequence n) { Intent i = new Intent();"
+                      "if (t != null) i.extras.put(\"target\", t.extras.get(EXTRA_TEXT)); return i; }"
+                      "public static Intent createChooser(Intent t, CharSequence n, IntentSender s) { return createChooser(t, n); } }",
+        }.items():
+            (cls.build / (name + ".java")).write_text("package android.content; " + text, encoding="utf-8")
+        (cls.build / "FreshStories.java").write_text(
+            "package com.frostagram.extension; class FreshStories { static void onRequest(String path) {} }", encoding="utf-8")
+        (cls.build / "DebugBridge.java").write_text("package com.frostagram.extension; class DebugBridge {"
             "static boolean isNetworkTraceEnabled() { return false; }"
             "static void recordResponse(String p,int s,long r,long d,int n) { }"
             "static boolean shouldCapture(String p) { return false; }"
@@ -142,7 +300,7 @@ class ResponseFilterTests(unittest.TestCase):
 
     def filter_many(self, inputs):
         encoded = "".join(f"{size} {base64.b64encode(raw).decode()}\n" for size, raw in inputs)
-        result = subprocess.run([self.java, "-cp", str(self.build), "com.feurstagram.extension.Harness"],
+        result = subprocess.run([self.java, "-cp", str(self.build), "com.frostagram.extension.Harness"],
                                 input=encoded, text=True, capture_output=True, check=True)
         return [base64.b64decode(line) for line in result.stdout.splitlines()]
 
@@ -195,7 +353,7 @@ class ResponseFilterTests(unittest.TestCase):
             self.assertEqual(second, {"items": [], "paging_info": {"more_available": False}, "status": "ok"})
 
     def test_response_lifecycle(self):
-        subprocess.run([self.java, "-cp", str(self.build), "com.feurstagram.extension.Harness", "lifecycle"], check=True)
+        subprocess.run([self.java, "-cp", str(self.build), "com.frostagram.extension.Harness", "lifecycle"], check=True)
 
 
 if __name__ == "__main__":

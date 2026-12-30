@@ -1,11 +1,11 @@
-group = "com.feurstagram"
+group = "com.frostagram"
 
 patches {
     about {
-        name = "Feurstagram Patches"
-        description = "Distraction-free Instagram: blocks the feed, stories, explore, reels, ads and suggestions, with a runtime toggle and an optional permanent lock."
-        source = "git@github.com:jeanherail/Feurstagram.git"
-        author = "Jean Herail"
+        name = "FrostAgram"
+        description = "Instagram without feed, reels, Explore or ads, and with chats you can put away."
+        source = "Built on https://github.com/jean-voila/FeurStagram"
+        author = "FrostAgram, on the work of the FeurStagram contributors"
         contact = "na"
         website = "na"
         license = "GPLv3"

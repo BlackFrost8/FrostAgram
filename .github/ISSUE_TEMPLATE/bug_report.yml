@@ -1,5 +1,5 @@
 name: Bug report
-description: Report a problem with FeurStagram
+description: Report a problem with FrostAgram
 title: "[Bug]: "
 labels: ["bug", "needs triage"]
 body:
@@ -9,10 +9,10 @@ body:
         Thanks for reporting a bug. Please provide enough information to reproduce it.
 
   - type: input
-    id: feurstagram-version
+    id: frostagram-version
     attributes:
-      label: FeurStagram version
-      description: Which FeurStagram release are you using?
+      label: FrostAgram version
+      description: Which FrostAgram release are you using?
       placeholder: "Example: v1.2.3"
     validations:
       required: true
@@ -81,7 +81,7 @@ body:
       label: Installation source
       options:
         - GitHub Releases
-        - Built locally with patch.sh
+        - Built locally with build.sh
         - Other
         - Not sure
     validations:
@@ -122,9 +122,9 @@ body:
       required: true
 
   - type: textarea
-    id: feurstagram-settings
+    id: frostagram-settings
     attributes:
-      label: FeurStagram settings
+      label: FrostAgram settings
       description: List the relevant toggles and whether you cleared cache, restarted, reinstalled, or changed settings recently.
       placeholder: |
         Example:
@@ -162,6 +162,6 @@ body:
     id: screenshots
     attributes:
       label: Screenshots, screen recordings, or logs
-      description: Add screenshots, screen recordings, crash logs, or adb logcat output if useful. For FeurStagram logs, try `adb logcat -s "FeurStagram:D"`.
+      description: Add screenshots, screen recordings, crash logs, or adb logcat output if useful. For FrostAgram logs, try `adb logcat -s "FrostAgram:D"`.
     validations:
       required: false

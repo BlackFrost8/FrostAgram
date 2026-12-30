@@ -1,0 +1,191 @@
+package com.frostagram.extension;
+
+import android.animation.ValueAnimator;
+import android.content.Context;
+import android.graphics.Canvas;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewConfiguration;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+
+import java.lang.ref.WeakReference;
+
+/**
+ * What the Messages page shows where the quiet chats would be: a cold cellar ({@link CellarArt})
+ * with a jar for each of them, as long as there is room on its shelves. It fills what the chats
+ * left free: a whole room of it on an empty page, a small vault under a few chats. No
+ * names, no faces and no words: those are what the user put away. A tap opens the day
+ * ({@link TodaySheet}), where the quiet can be ended.
+ */
+final class CellarScene extends View {
+
+    private static final int NARROW_DP = 264, WIDEST_DP = 384, LOWEST_DP = 144, HIGHEST_DP = 540, STEP_DP = 12;
+    /** From this height on it gets wider. Lower ones stay clear of the buttons in the corner. */
+    private static final int WIDER_FROM_DP = 380;
+    /** More jars than ever fit. */
+    private static final int MANY = 99;
+    private static final long FRAME_MS = 50L;
+
+    private static WeakReference<CellarScene> sScene = new WeakReference<>(null);
+    private static int sFrames;
+
+    private int jars;
+    private CellarArt art;
+    private boolean shown;
+    private boolean tap;
+    private float downX, downY;
+
+    CellarScene(Context context) {
+        super(context);
+        sScene = new WeakReference<>(this);
+        setOnClickListener(v -> {
+            if (getParent() instanceof ViewGroup && !PageSheet.isOpen()) {
+                Press.puff(this);
+                new TodaySheet(context).open((ViewGroup) getParent(), false);
+            }
+        });
+        setAlpha(0f);
+        setVisibility(INVISIBLE);
+    }
+
+    /** In the middle of the page. */
+    FrameLayout.LayoutParams placement() {
+        Context context = getContext();
+        return new FrameLayout.LayoutParams(Settings.dp(context, NARROW_DP), Settings.dp(context, LOWEST_DP),
+                Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+    }
+
+    /** Every layout pass comes by here, so only what changed is drawn or said again. */
+    void update(int resting) {
+        String says = describe(resting, QuietChats.isEveryone() ? TodaySheet.focusText(getContext()) : null);
+        if (!says.contentEquals(getContentDescription() == null ? "" : getContentDescription())) setContentDescription(says);
+        int next = Math.min(resting, MANY);
+        if (next == jars) return;
+        jars = next;
+        art = null;
+        invalidate();
+    }
+
+    /** What a screen reader says for the drawing, which has no words of its own. */
+    static String describe(int resting, String focus) {
+        return (resting == 1 ? "1 quiet chat. " : resting + " quiet chats. ") + (focus == null ? "" : focus + ". ") + "Open your day";
+    }
+
+    /**
+     * Show it in the middle of the room between these two, as tall as that allows, or not at
+     * all.
+     */
+    void showBetween(boolean show, int top, int bottom) {
+        int room = bottom - top;
+        show = show && getHeight() > 0;
+        if (show) {
+            int height = vaultHeight(Math.round(room / getResources().getDisplayMetrics().density));
+            show = height > 0;
+            int px = Settings.dp(getContext(), height);
+            int wide = Math.min(Settings.dp(getContext(), vaultWidth(height)), ((View) getParent()).getWidth());
+            ViewGroup.LayoutParams lp = getLayoutParams();
+            if (show && (lp.height != px || lp.width != wide)) {
+                lp.height = px;
+                lp.width = wide;
+                setLayoutParams(lp);
+            }
+            // Where it will be once laid out at that height.
+            if (show) setTranslationY(top + (room - px) / 2);
+        }
+        if (show == shown) return;
+        shown = show;
+        animate().cancel();
+        if (show) {
+            setVisibility(VISIBLE);
+            animate().alpha(1f).setDuration(420L).start();
+            invalidate();
+        } else {
+            setAlpha(0f);
+            setVisibility(INVISIBLE);
+        }
+    }
+
+    /** How tall the vault is with this much room for it, all in dp: 0 when it does not fit. */
+    static int vaultHeight(int room) {
+        // Some air above and below, and in steps, so that a list settling in does not have it
+        // laid out again and again.
+        int height = (room - 24) / STEP_DP * STEP_DP;
+        return height < LOWEST_DP ? 0 : Math.min(height, HIGHEST_DP);
+    }
+
+    /** How wide it is at that height, on a page that has room for it. */
+    static int vaultWidth(int height) {
+        return Math.min(WIDEST_DP, NARROW_DP + Math.max(0, height - WIDER_FROM_DP) * 6 / 5);
+    }
+
+    /** How many jars stand on each shelf with room for so many: they fill up evenly, from the top. */
+    static int[] shelves(int resting, int... room) {
+        int[] jars = new int[room.length];
+        for (int left = resting; left > 0; left--) {
+            int next = -1;
+            for (int i = 0; i < room.length; i++) {
+                if (jars[i] < room[i] && (next < 0 || jars[i] * room[next] < jars[next] * room[i])) next = i;
+            }
+            if (next < 0) break;
+            jars[next]++;
+        }
+        return jars;
+    }
+
+    // --- Touches ------------------------------------------------------------------------
+
+    /** The list under the drawing gets them too, so that it can still be pulled down here. */
+    @Override
+    public boolean onTouchEvent(MotionEvent event) {
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            tap = true;
+            downX = event.getRawX();
+            downY = event.getRawY();
+        } else if (action != MotionEvent.ACTION_UP) {
+            int slop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
+            if (action != MotionEvent.ACTION_MOVE
+                    || Math.hypot(event.getRawX() - downX, event.getRawY() - downY) > slop) tap = false;
+        }
+        boolean tapped = action == MotionEvent.ACTION_UP && tap
+                && event.getEventTime() - event.getDownTime() < ViewConfiguration.getLongPressTimeout();
+        View under = MessagesPage.listPart();
+        if (under != null) {
+            MotionEvent passed = MotionEvent.obtain(event);
+            // A tap is ours alone.
+            if (tapped) passed.setAction(MotionEvent.ACTION_CANCEL);
+            passed.offsetLocation(getX() - under.getX(), getY() - under.getY());
+            under.dispatchTouchEvent(passed);
+            passed.recycle();
+        }
+        if (tapped) performClick();
+        return true;
+    }
+
+    // --- Drawing ------------------------------------------------------------------------
+
+    /** The frost drew a frame: every third one moves the cellar along, so that it needs none of its own. */
+    static void onFrostFrame() {
+        CellarScene scene = sScene.get();
+        if (scene != null && ++sFrames % 3 == 0 && scene.isShown() && ValueAnimator.areAnimatorsEnabled()) scene.invalidate();
+    }
+
+    @Override
+    protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
+        art = null;
+    }
+
+    @Override
+    protected void onDraw(Canvas canvas) {
+        if (art == null) {
+            art = new CellarArt(getWidth(), getHeight(), getResources().getDisplayMetrics().density, jars);
+        }
+        boolean moves = ValueAnimator.areAnimatorsEnabled();
+        art.draw(canvas, moves ? (getDrawingTime() % 3_600_000L) / 1000f : 0f);
+        // Without the frost it keeps its own time. Not while the page is off screen: then
+        // nothing is drawn, and this is not called.
+        if (moves && !Frost.isMoving()) postInvalidateDelayed(FRAME_MS);
+    }
+}

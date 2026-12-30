@@ -1,19 +1,34 @@
-FeurStagram
-===========
+FrostAgram
+==========
 
+Copyright (C) 2026 FrostAgram contributors.
 Copyright (C) FeurStagram contributors.
 
 Licensed under the GNU General Public License v3.0 (see LICENSE).
 
+FrostAgram is based on FeurStagram (https://github.com/jean-voila/FeurStagram),
+release v458-0-0-58-163, and has been changed since December 2026: name, package,
+icon, theme and the features listed in CHANGELOG.md. It is an independent project,
+not a FeurStagram release, and is not endorsed by FeurStagram's authors.
+
 This project is built with and attributes the following GPLv3 works:
+
+- FeurStagram (https://github.com/jean-voila/FeurStagram) — the content filters,
+  the settings, the unlock timer, Ghost mode and most of the patches FrostAgram
+  started from. Its website, press kit and design files, where they are still in
+  this repository, are FeurStagram's own.
 
 - Morphe (https://morphe.software) — the patcher and Gradle tooling used to
   build and apply the patches. Per the Morphe NOTICE (GPLv3 Section 7c), the
-  "Morphe" name is used here only descriptively, for compatibility; FeurStagram
+  "Morphe" name is used here only descriptively, for compatibility; FrostAgram
   is a distinct, independent project and does not imply authorship by, or
   affiliation with, the Morphe project.
 
 - Piko (https://github.com/crimera/piko) — some Instagram patch approaches
   (notably the network-blocking and clone techniques) are adapted from Piko.
 
-All other code is original to FeurStagram.
+It also contains:
+
+- Grenze Gotisch (https://github.com/Omnibus-Type/Grenze-Gotisch), Copyright 2020
+  The Grenze Gotisch Project Authors, under the SIL Open Font License 1.1. The
+  licence is in design/fonts/grenze-gotisch/OFL.txt and in the app's assets.

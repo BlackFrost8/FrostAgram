@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 #
-# Feurstagram build pipeline.
+# FrostAgram build pipeline.
 #
 #   ./build.sh <instagram.apk|.apkm|.xapk|.apks> [--clone | --dev] [--install] [--debug]
 #
 # Builds the patch bundle (.mpp) from the Gradle project, then applies it to the
-# given Instagram APK with the local Morphe CLI, producing ./feurstagram.apk.
-#   --clone     install side-by-side as a separate package (com.instagram.android.feurstagram)
-#   --dev       produce feurstagram-dev.apk (com.instagram.android.feurstagram.dev)
+# given Instagram APK with the local Morphe CLI, producing ./frostagram.apk.
+#   --clone     install side-by-side as a separate package (com.instagram.android.frostagram)
+#   --dev       produce frostagram-dev.apk. Its package is still FeurStagram Dev's
+#               (com.instagram.android.feurstagram.dev): another one would be another
+#               app to Android, without the login and the settings of the one installed.
 #   --install   install the result on the connected ADB device
 #   --debug     enable the Debug bridge patch: the settings become drivable over
 #               ADB broadcasts (see extensions/.../DebugBridge.java). Never ship it.
@@ -17,12 +19,12 @@
 # universal APK with APKEditor (tools/APKEditor-*.jar) before patching. The merge
 # is cached under build/merged/ and reused while it is newer than the bundle.
 #
-# Signing: set FEURSTAGRAM_KEYSTORE_PASS (and optionally FEURSTAGRAM_KEY_PASS)
-# to sign with feurstagram.keystore. That keystore is PKCS12, which the Morphe
+# Signing: set FROSTAGRAM_KEYSTORE_PASS (and optionally FROSTAGRAM_KEY_PASS)
+# to sign with frostagram.keystore. That keystore is PKCS12, which the Morphe
 # CLI cannot read (it expects BKS), so the APK is built unsigned and signed with
 # the Android SDK's apksigner — this reproduces the existing release signature,
 # so users update in place without uninstalling. Override the keystore/alias
-# with FEURSTAGRAM_KEYSTORE / FEURSTAGRAM_KEY_ALIAS. Without a keystore password
+# with FROSTAGRAM_KEYSTORE / FROSTAGRAM_KEY_ALIAS. Without a keystore password
 # the CLI signs with a throwaway key (fine for testing, not for release).
 set -euo pipefail
 
@@ -32,7 +34,7 @@ set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # The CLI jar was renamed morphe-cli-* -> morphe-desktop-* upstream at 1.11; accept both.
 CLI="$(ls -t "$DIR"/tools/morphe-cli-*.jar "$DIR"/tools/morphe-desktop-*.jar 2>/dev/null | head -1 || true)"
-OUT="$DIR/feurstagram.apk"
+OUT="$DIR/frostagram.apk"
 DEV_PACKAGE="com.instagram.android.feurstagram.dev"
 
 # Morphe's Android Gradle plugin targets JDK 17-21; pin to 21 so the build does
@@ -67,8 +69,8 @@ JAVA_BIN="${JAVA_HOME:+$JAVA_HOME/bin/java}"
 JAVA_BIN="${JAVA_BIN:-java}"
 
 # Signing material. apksigner ships with the Android SDK build-tools.
-KEYSTORE="${FEURSTAGRAM_KEYSTORE:-$DIR/feurstagram.keystore}"
-KEY_ALIAS="${FEURSTAGRAM_KEY_ALIAS:-feurstagram}"
+KEYSTORE="${FROSTAGRAM_KEYSTORE:-$DIR/frostagram.keystore}"
+KEY_ALIAS="${FROSTAGRAM_KEY_ALIAS:-frostagram}"
 APKSIGNER=""
 if [ -n "${ANDROID_HOME:-}" ]; then
     APKSIGNER="$(ls -t "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | head -1 || true)"
@@ -110,7 +112,7 @@ if [ -z "$CLI" ]; then
 fi
 REPORT="$DIR/build/patch-report.json"
 if [ "$DEV" -eq 1 ]; then
-    OUT="$DIR/feurstagram-dev.apk"
+    OUT="$DIR/frostagram-dev.apk"
     REPORT="$DIR/build/patch-report-dev.json"
     AAPT2="$(ls -t "${ANDROID_HOME:-}/build-tools/"*/aapt2 2>/dev/null | head -1 || true)"
     if [ -z "$AAPT2" ]; then
@@ -165,21 +167,21 @@ mkdir -p "$DIR/build"
 ARGS=(-jar "$CLI" patch -p "$MPP" -f -r "$REPORT" -o "$OUT")
 [ "$CLONE" -eq 1 ] && ARGS+=(-e "Clone")
 if [ "$DEV" -eq 1 ]; then
-    ARGS+=(-O "packageName=$DEV_PACKAGE" -O "appName=FeurStagram Dev" -e "Clone")
+    ARGS+=(-O "packageName=$DEV_PACKAGE" -O "appName=FrostAgram" -e "Clone")
 fi
 [ "$DEBUG" -eq 1 ] && ARGS+=(-e "Debug bridge")
 
 # With a keystore password, defer signing to apksigner (the CLI can't read the
 # PKCS12 keystore); otherwise let the CLI sign with a throwaway key for testing.
 SIGN_WITH_APKSIGNER=0
-if [ -n "${FEURSTAGRAM_KEYSTORE_PASS:-}" ]; then
+if [ -n "${FROSTAGRAM_KEYSTORE_PASS:-}" ]; then
     if [ ! -f "$KEYSTORE" ]; then
         echo "Error: keystore not found: $KEYSTORE" >&2
         exit 1
     fi
     if [ -z "$APKSIGNER" ]; then
         echo "Error: apksigner not found under \$ANDROID_HOME/build-tools." >&2
-        echo "       Install the Android SDK build-tools, or unset FEURSTAGRAM_KEYSTORE_PASS" >&2
+        echo "       Install the Android SDK build-tools, or unset FROSTAGRAM_KEYSTORE_PASS" >&2
         echo "       to sign with a throwaway key (testing only)." >&2
         exit 1
     fi
@@ -197,8 +199,8 @@ if [ "$SIGN_WITH_APKSIGNER" -eq 1 ]; then
     "$APKSIGNER" sign \
         --ks "$KEYSTORE" \
         --ks-key-alias "$KEY_ALIAS" \
-        --ks-pass "pass:$FEURSTAGRAM_KEYSTORE_PASS" \
-        --key-pass "pass:${FEURSTAGRAM_KEY_PASS:-$FEURSTAGRAM_KEYSTORE_PASS}" \
+        --ks-pass "pass:$FROSTAGRAM_KEYSTORE_PASS" \
+        --key-pass "pass:${FROSTAGRAM_KEY_PASS:-$FROSTAGRAM_KEYSTORE_PASS}" \
         --v1-signing-enabled true \
         --v2-signing-enabled true \
         --v3-signing-enabled true \
@@ -221,14 +223,26 @@ fi
 # Surface which patches actually applied. The CLI aborts on the first failure, so
 # this is mostly a receipt — but a fingerprint that quietly stopped matching on a
 # new Instagram build is exactly the regression that shipped as issue #117.
-if [ -f "$REPORT" ] && command -v python3 >/dev/null 2>&1; then
-    python3 - "$REPORT" <<'EOF' || true
+# On Windows "python3" may be a stand-in that only advertises the store: try it.
+PYTHON=""
+for candidate in python3 python; do
+    if "$candidate" -c "" >/dev/null 2>&1; then PYTHON="$candidate"; break; fi
+done
+if [ -f "$REPORT" ] && [ -n "$PYTHON" ]; then
+    "$PYTHON" - "$REPORT" <<'EOF' || exit 1
 import json, sys
 report = json.load(open(sys.argv[1]))
+# The patcher lists what it applied by name, older ones as objects.
+def name(patch):
+    return patch.get("name") if isinstance(patch, dict) else patch
 for patch in report.get("appliedPatches", []):
-    print(f"    ok   {patch.get('name')}")
-for patch in report.get("failedPatches", []):
-    print(f"    FAIL {patch.get('name')}: {patch.get('exception') or patch.get('error') or ''}")
+    print(f"    ok   {name(patch)}")
+failed = report.get("failedPatches", [])
+for patch in failed:
+    why = (patch.get("exception") or patch.get("error") or patch.get("reason") or "") if isinstance(patch, dict) else ""
+    print(f"    FAIL {name(patch)}: {why}")
+# An app that lacks a patch looks fine until someone misses what it did.
+sys.exit(1 if failed else 0)
 EOF
 fi
 
