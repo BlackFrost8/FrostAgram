@@ -24,8 +24,8 @@ No. You log in through Instagram itself, and FrostAgram has no server to send an
 
 ## Where can I download it?
 
-Nowhere yet. You have to [build it yourself](BUILD_FROM_SOURCE.md). If someone gives you a finished one,
-make sure you trust them.
+[Right here](https://github.com/BlackFrost8/FrostAgram/releases/latest/download/FrostAgram.apk). Only get it from this page, because anyone can change an app and pass it on. You can also
+[build it yourself](BUILD_FROM_SOURCE.md).
 
 ## Why does Android warn me when I install it?
 
@@ -33,7 +33,8 @@ Because it doesn't come from the Play Store. Android does that for every app ins
 
 ## Classic or clone?
 
-The clone installs next to the official Instagram. Classic replaces it. If you're not sure, take the clone.
+The download is the clone, which installs next to the official Instagram. Classic replaces Instagram, and you
+have to build that one yourself.
 
 ## Does it block Instagram's tracking?
 
@@ -76,5 +77,5 @@ If a picture doesn't show up when you add one, save it to your gallery first.
 
 ## Something stopped working. Why?
 
-Most likely Instagram changed something. Build with the version named in the
-[changelog](../CHANGELOG.md).
+Most likely Instagram changed something. Get the newest version, and if that doesn't help,
+[open an issue](https://github.com/BlackFrost8/FrostAgram/issues).

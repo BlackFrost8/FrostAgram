@@ -2,6 +2,7 @@
   <img src="design/frostagram-icon.svg" alt="FrostAgram" width="128" height="128">
   <h1>FrostAgram</h1>
   <p><strong>A medieval style Instagram that blocks the noise and keeps what matters.</strong></p>
+  <a href="https://github.com/BlackFrost8/FrostAgram/releases/latest/download/FrostAgram.apk"><img src="design/download.svg" alt="Download the APK" width="260" height="56"></a>
 </div>
 
 <p align="center">
@@ -37,10 +38,14 @@ Chats, stories, profiles, search and notifications all still work.
 
 ## Install
 
-There's no download yet. You build it from your own copy of Instagram, and
-[this guide](docs/BUILD_FROM_SOURCE.md) shows how.
+1. [Download the APK](https://github.com/BlackFrost8/FrostAgram/releases/latest/download/FrostAgram.apk) on your Android phone.
+2. Open it. Android asks if you want to allow this, since it's not from the Play Store.
+3. Log in.
 
-Once it's on your phone, tap the lantern at the top of your profile to open the settings.
+It installs next to the normal Instagram, so you can keep both. You need Android 9 or newer and a 64-bit
+phone. If you'd rather build it yourself, [here's how](docs/BUILD_FROM_SOURCE.md).
+
+Tap the lantern at the top of your profile to open the settings.
 
 Be careful with **Permanent lock**. Once it's on, you can only make things stricter, and the only way
 out is to uninstall the app.

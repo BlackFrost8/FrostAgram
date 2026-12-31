@@ -1,30 +1,23 @@
 # Installation guide
 
-There are no ready-made downloads yet. [Build from source](BUILD_FROM_SOURCE.md) makes an app from a
-copy of Instagram you supply.
+You need Android 9 or newer and a 64-bit phone, which is nearly every phone from the last few years.
 
-## Which kind
-
-**Clone** (`--clone`) is installed next to the official Instagram, under a name of its own. Pick this
-one if you are not sure.
-
-**Classic**, without that option, keeps Instagram's own package name and replaces it. Android only
-allows that after the official app was uninstalled, because the two are signed by different people.
-
-## Steps
-
-1. Build the app, or get it from someone you trust.
-2. Install it. Android asks you to allow apps from this source first.
+1. [Download the APK](https://github.com/BlackFrost8/FrostAgram/releases/latest/download/FrostAgram.apk) on your phone.
+2. Open it. Android asks if you want to allow apps from your browser. Allow it, then tap *Install*.
 3. Log in through Instagram as usual.
 4. Tap the lantern at the top of your profile to open the settings.
 
+It installs next to the official Instagram, so you can keep both. If you want it to replace Instagram
+instead, [build it yourself](BUILD_FROM_SOURCE.md) without `--clone` and uninstall the official app first.
+
+## Updating
+
+Download the newest APK and install it over the old one. You stay logged in and keep your settings.
+
 ## If something goes wrong
 
-**The app does not install.** An app with the same package name and another signature is already there:
-the official Instagram, or a build signed with another key. Use the clone, or uninstall that one first.
+**The app does not install.** You probably have a FrostAgram that someone else built. Uninstall that one
+first. That also removes its login and settings.
 
-**Your login and settings are gone after an update.** Android only keeps them for an update signed with
-the same key. Keep your keystore and use it for every build.
-
-**A feature stopped working.** Instagram moves things around between versions. Build with the version
-the patches were made for, named in the [changelog](../CHANGELOG.md).
+**A feature stopped working.** Get the newest version. If it's still broken,
+[open an issue](https://github.com/BlackFrost8/FrostAgram/issues).

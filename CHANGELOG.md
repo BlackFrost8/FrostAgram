@@ -2,9 +2,9 @@
 
 Everything up to `v458-0-0-58-163` is from FeurStagram, which FrostAgram is based on.
 
-## Unreleased
+## 1.0 (December 2026)
 
-The first version of FrostAgram, December 2026. Built for Instagram 458.0.0.58.163.
+The first version of FrostAgram. Built for Instagram 458.0.0.58.163.
 
 ### Added
 
