@@ -84,7 +84,12 @@ public final class Config {
 
     public static boolean getBlocked(String key, boolean defaultValue) {
         SharedPreferences prefs = prefs();
-        return prefs == null ? defaultValue : prefs.getBoolean(key, defaultValue);
+        try {
+            return prefs == null ? defaultValue : prefs.getBoolean(key, defaultValue);
+        } catch (ClassCastException e) {
+            // Kept as text for some reason: no setting may keep the app from starting.
+            return Boolean.parseBoolean(getString(key, String.valueOf(defaultValue)));
+        }
     }
 
     /** A surface's stored block, with its default: what the settings show and save. */
@@ -492,8 +497,7 @@ public final class Config {
      */
     public static String getLandingPage() {
         if (isQuoicouviewEnabled()) return "direct";
-        SharedPreferences prefs = prefs();
-        String stored = prefs == null ? "home" : prefs.getString("landing_page", "home");
+        String stored = getString("landing_page", "home");
         // The stored choice is kept as-is so re-showing the tab restores it, but a
         // landing page whose tab is hidden right now falls back to "home": the home
         // feed, or with the Home icon hidden too, the first icon on the bar.
@@ -513,8 +517,7 @@ public final class Config {
      * "What's new" card appears exactly once after an update.
      */
     public static String getLastSeenVersion() {
-        SharedPreferences prefs = prefs();
-        return prefs == null ? null : prefs.getString("last_seen_version", null);
+        return getString("last_seen_version", null);
     }
 
     public static void setLastSeenVersion(String value) {
@@ -529,8 +532,7 @@ public final class Config {
      * the settings button between launches.
      */
     public static String getLatestKnownRelease() {
-        SharedPreferences prefs = prefs();
-        return prefs == null ? null : prefs.getString("latest_known_release", null);
+        return getString("latest_known_release", null);
     }
 
     public static void setLatestKnownRelease(String tag) {

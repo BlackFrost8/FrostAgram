@@ -74,7 +74,13 @@ public final class AppIcon {
      */
     static void onLeft(Activity activity) {
         if (ALL.isEmpty()) return;
-        Icon icon = wanted();
+        Icon icon;
+        try {
+            icon = wanted();
+        } catch (Throwable t) {
+            Log.w(TAG, "No icon", t);
+            return;
+        }
         synchronized (ALL) {
             if (icon == sNow) return;
             sNow = icon;

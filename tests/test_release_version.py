@@ -104,6 +104,35 @@ public class Broken {
 '''
 
 
+SETTINGS = r'''import java.util.*;
+public class Stored {
+    /** As Android's: another kind than the one that is asked for ends in an exception. */
+    static class SharedPreferences {
+        final Map<String, Object> all = new HashMap<>();
+        boolean getBoolean(String key, boolean def) { return all.containsKey(key) ? (Boolean) all.get(key) : def; }
+        String getString(String key, String def) { return all.containsKey(key) ? (String) all.get(key) : def; }
+        long getLong(String key, long def) { return all.containsKey(key) ? (Long) all.get(key) : def; }
+    }
+    static final SharedPreferences STORE = new SharedPreferences();
+    static SharedPreferences prefs() { return STORE; }
+METHODS
+    static void check(String what, boolean ok) { if (!ok) throw new AssertionError(what); }
+    public static void main(String[] args) {
+        STORE.all.put("on", true);
+        STORE.all.put("on as text", "true");
+        STORE.all.put("off as text", "false");
+        STORE.all.put("number", 7L);
+        check("switch", getBlocked("on", false) && getBlocked("missing", true) && !getBlocked("missing", false));
+        check("switch kept as text", getBlocked("on as text", false) && !getBlocked("off as text", true));
+        check("switch kept as a number", getBlocked("number", true) && !getBlocked("number", false));
+        check("text", getString("on", "x").equals("x") && getString("number", null) == null && getString("on as text", "").equals("true"));
+        check("number", getLong("on", 3) == 3 && getLong("number", 3) == 7);
+        System.out.println("Settings: one of another kind stops nothing OK");
+    }
+}
+'''
+
+
 def constant(name, text):
     return re.search(name + r' = ("[^;]*?")[;,]', text).group(1)
 
@@ -138,6 +167,15 @@ class ReleaseVersionTests(unittest.TestCase):
             (Path(directory) / 'Broken.java').write_text(BROKEN.replace('%s', method), encoding='utf-8')
             subprocess.run([tool('javac'), '-encoding', 'UTF-8', '-d', directory, str(Path(directory) / 'Broken.java')], check=True)
             subprocess.run([tool('java'), '-cp', directory, 'Broken', str(Path(directory) / 'update.apk')], check=True, timeout=60)
+
+    def test_a_setting_of_another_kind_stops_nothing(self):
+        config = (SOURCE / 'Config.java').read_text(encoding='utf-8')
+        methods = [re.search(r'    (?:public )?static ' + start + r'\(String key, .*?\n    }\n', config, re.S).group(0)
+                   for start in ('boolean getBlocked', 'long getLong', 'String getString')]
+        with tempfile.TemporaryDirectory() as directory:
+            (Path(directory) / 'Stored.java').write_text(SETTINGS.replace('METHODS', '\n'.join(methods)), encoding='utf-8')
+            subprocess.run([tool('javac'), '-encoding', 'UTF-8', '-d', directory, str(Path(directory) / 'Stored.java')], check=True)
+            subprocess.run([tool('java'), '-cp', directory, 'Stored'], check=True)
 
     def test_version_is_the_same_everywhere(self):
         version = constant('VERSION', (SOURCE / 'Project.java').read_text(encoding='utf-8')).strip('"')

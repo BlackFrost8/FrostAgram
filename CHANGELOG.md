@@ -8,7 +8,7 @@ Built for Instagram 458.0.0.58.163.
 
 ### Added
 
-- The app icon and the launch screen follow your theme color.
+- The app icon and the launch screen follow your theme color. The launch screen is black in dark mode.
 - *Theme > Instagram icon* brings back the normal Instagram icon.
 - FrostAgram tells you once when there is a new version, and can install it for you. You can turn
   this off under *About*.

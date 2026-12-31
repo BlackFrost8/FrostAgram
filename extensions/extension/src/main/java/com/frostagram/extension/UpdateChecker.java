@@ -120,7 +120,15 @@ public final class UpdateChecker implements Runnable {
     /** Install launch observation once, including returns to a still-running app. */
     public static void check(Context context) {
         if (!(context instanceof Activity) || launchWatcherInstalled || !Project.hasReleases()) return;
-        Activity activity = (Activity) context;
+        try {
+            watch((Activity) context);
+        } catch (Throwable t) {
+            // This runs while the app starts, which matters more.
+            Log.w("FrostUpdate", "No look for updates", t);
+        }
+    }
+
+    private static void watch(Activity activity) {
         launchWatcherInstalled = true;
         foregroundActivity = new WeakReference<>(activity);
         activity.getApplication().registerActivityLifecycleCallbacks(new LaunchWatcher(activity));
@@ -562,11 +570,12 @@ public final class UpdateChecker implements Runnable {
     // --- "Update available" -----------------------------------------------------
 
     /** A card with the version, the release's notes and the button for it. */
-    private static void showAvailable(Context context, Release release) {
+    private static void showAvailable(Activity context, Release release) {
         try {
             Dialog existing = availablePrompt.get();
-            if (updateInFlight || (existing != null && existing.isShowing())) return;
+            if (updateInFlight || Activities.isUp(existing)) return;
             final Dialog dialog = new Dialog(context);
+            dialog.setOwnerActivity(context);
             dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
             final boolean[] accepted = {false};
             dialog.setOnDismissListener(d -> {

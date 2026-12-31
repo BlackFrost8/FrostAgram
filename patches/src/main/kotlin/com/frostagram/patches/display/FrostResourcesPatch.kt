@@ -9,6 +9,9 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /** Bundled in the patch jar; drawn from design/frostagram-icon.svg. */
 private const val LAUNCH = "frostagram/launch"
+
+/** Behind it: a dark grey at night, which the black pages after it would jump from. */
+private const val LAUNCH_BACKGROUND = "ig_splash_screen_background"
 private val DENSITIES = listOf("mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi")
 
 private val STYLE = Regex("""<style name="([^"]+)"""")
@@ -287,10 +290,15 @@ internal val frostResourcesPatch = resourcePatch {
         }
 
         val elements = mutableMapOf<FrostTone, Int>()
+        var launches = 0
         for (file in folders.filter { kind(it) == "values" && "night" in it.name.split('-') }.map { it.resolve("colors.xml") }
             .filter { it.exists() }) {
             file.rewrite(COLOR) { match ->
                 val (open, name, value, close) = match.destructured
+                if (name == LAUNCH_BACKGROUND) {
+                    launches++
+                    return@rewrite open + hex(0xFF000000.toInt()) + close
+                }
                 if (value.trim().startsWith("#") && LEFT_COLORS.matches(name)) {
                     return@rewrite resolve(value)?.let { leftColor(name, it) }?.let { open + named(it.first, it.second) + close }
                 }
@@ -304,6 +312,7 @@ internal val frostResourcesPatch = resourcePatch {
                 .joinToString("") { (name, icon) -> "    <color name=\"$name\">${named(icon.second, icon.first)}</color>\n" }
             file.writeText(text.replace("</resources>", "$icons</resources>"))
         }
+        if (launches == 0) throw PatchException("Launch screen has no background at night")
 
         var gradient = 0
         var accents = 0

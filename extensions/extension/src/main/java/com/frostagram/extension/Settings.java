@@ -176,14 +176,14 @@ public final class Settings {
     public static void show(Context context) {
         if (context == null || opening) return;
         SettingsDialog current = openDialog.get();
-        if (current != null && current.isShowing()) return;
+        if (Activities.isUp(current)) return;
         show(context, 0);
     }
 
     /** Open the settings with the page about focus in front. */
     static void showFocus(Context context) {
         SettingsDialog current = openDialog.get();
-        if (opening || current != null && current.isShowing()) return;
+        if (opening || Activities.isUp(current)) return;
         startAt = pages -> FocusSettings.open(pages, 1);
         show(context);
     }
@@ -218,6 +218,7 @@ public final class Settings {
         SettingsDialog dialog = null;
         try {
             dialog = new SettingsDialog(activity);
+            dialog.setOwnerActivity(activity);
             dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
             View content = buildContent(activity, dialog);
             dialog.page = content;

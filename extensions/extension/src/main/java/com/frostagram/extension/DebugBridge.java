@@ -292,6 +292,8 @@ public final class DebugBridge {
         // --es value writes a string, --ez value a boolean. The landing page is the
         // one string that goes through Config, so its own rules still apply.
         String text = intent.getStringExtra("value");
+        // A switch is never text: read as one it would fail.
+        if ("true".equals(text) || "false".equals(text)) return "ERROR a switch takes --ez value";
         if (text != null) {
             if (LANDING_KEY.equals(key) && !force) {
                 Config.setLandingPage(text);

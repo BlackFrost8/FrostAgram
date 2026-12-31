@@ -1,6 +1,7 @@
 package com.frostagram.extension;
 
 import android.app.Activity;
+import android.app.Dialog;
 import android.app.Application;
 import android.content.Context;
 import android.content.ContextWrapper;
@@ -99,6 +100,14 @@ final class Activities {
 
     static boolean isUsable(Activity activity) {
         return activity != null && !activity.isFinishing() && !activity.isDestroyed();
+    }
+
+    /**
+     * Whether a dialog can still be seen. One stays "showing" when the Activity under it is gone, and Instagram
+     * makes its own anew after a few minutes in the background. Its owner has to be set for this.
+     */
+    static boolean isUp(Dialog dialog) {
+        return dialog != null && dialog.isShowing() && isUsable(dialog.getOwnerActivity());
     }
 
     /** Whether the Activity's window is attached, i.e. a dialog can go over it now. */
