@@ -55,6 +55,20 @@ public class Harness {
         check("green friends", Shade.of(0xFF2456E8, 0xFF4060FF) == 0xFF1CD164 && Shade.of(0x801A3FCB, 0xFF1A8CFF) == 0x8015A24D);
     }
 
+    /** The icon is there in some colours only: the one that looks most like the theme's. */
+    static void nearest() {
+        int[] icons = {ICONS};
+        for (int i = 0; i < icons.length; i++) check("itself " + hex(icons[i]), Shade.nearest(0xFF000000 | icons[i], icons) == i);
+        // What is picked with the sliders or by code, and what one would call it.
+        int[][] picked = {{0xFF00B8B8, 0}, {0xFF009DB5, 0}, {0xFF1A4FFF, 1}, {0xFF2456E8, 1}, {0xFF6A3DF0, 2}, {0xFFFF00FF, 3}, {0xFFFF3D9A, 4},
+                {0xFFFF0000, 5}, {0xFFB00000, 5}, {0xFFFF8000, 6}, {0xFFFFD700, 7}, {0xFFAAFF00, 8}, {0xFF00FF00, 9}, {0xFF1E8E3E, 9},
+                {0xFFF4F4F4, 11}, {0xFF9A9A9A, 11}};
+        for (int[] one : picked) {
+            int at = Shade.nearest(one[0], icons);
+            check(hex(one[0]) + " has the icon in " + hex(icons[at]), at == one[1]);
+        }
+    }
+
     /** With Vibrancy: stronger, but as readable, and the accent as it was picked. */
     static void vibrancy() {
         for (int theme : new int[]{Shade.CYAN, 0xFFFF0000, 0xFFFFFF00, 0xFF4060FF, 0xFFA082FF, 0xFFFFCB45, 0xFFFFFFFF, 0xFF7F8F9F}) {
@@ -184,6 +198,7 @@ public class Harness {
         vibrancy();
         picking();
         elements();
+        nearest();
         TreeMap<Integer, TintTable.Entry> colors = new TreeMap<>();
         colors.put(0x7F060003, new TintTable.Entry("first", 0xFFFF8000));
         colors.put(0x7F060004, new TintTable.Entry("frostagram_ff0087a6", 0x80123456));
@@ -274,13 +289,27 @@ def read_table(data):
     return name, type_names[number - 1], out
 
 
+ICON_PATCH = ROOT / "patches/src/main/kotlin/com/frostagram/patches/clone/AppIconPatch.kt"
+ICONS = re.findall(r'Icon\("(\w+)", 0x(\w{6}), "(\w*)"\)', ICON_PATCH.read_text(encoding="utf-8"))
+
+
 class ThemeTests(unittest.TestCase):
+    def test_an_icon_for_each_color(self):
+        """The colours at the top of the Theme page, and the icons, each on an entry of its own."""
+        page = (SRC / "ThemeSettings.java").read_text(encoding="utf-8")
+        names = re.findall(r'"(\w+)"', re.search(r"String\[\] NAMES = \{(.*?)\};", page, re.S).group(1))
+        colors = re.search(r"int\[\] COLORS = \{(.*?)\};", page, re.S).group(1).replace("Shade.CYAN", "0xFF00FFFF")
+        self.assertEqual([(name.lower(), color) for name, color in zip(names, re.findall(r"0xFF(\w{6})", colors))],
+                         [icon[:2] for icon in ICONS])
+        entries = [icon[2] for icon in ICONS] + re.findall(r'INSTAGRAM_ENTRY = "(\w+)"', ICON_PATCH.read_text(encoding="utf-8"))
+        self.assertEqual((len(entries), len(set(entries)), entries[0]), (13, 13, ""))
+
     def test_shades_and_table(self):
         java_home = os.environ.get("JAVA_HOME")
         tool = lambda name: str(Path(java_home, "bin", name)) if java_home else shutil.which(name)
         with tempfile.TemporaryDirectory() as folder:
             folder = Path(folder)
-            (folder / "Harness.java").write_text(HARNESS, encoding="utf-8")
+            (folder / "Harness.java").write_text(HARNESS.replace("ICONS", ", ".join("0x" + icon[1] for icon in ICONS)), encoding="utf-8")
             for name in ("Shade.java", "TintTable.java", "Tone.java", "Preset.java"):
                 (folder / name).write_text((SRC / name).read_text(encoding="utf-8"), encoding="utf-8")
             colors = (SRC / "FrostColors.java").read_text(encoding="utf-8")

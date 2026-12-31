@@ -19,6 +19,9 @@ private const val NOTIFICATION = "Landroid/app/Notification;"
 private const val CLIP = "Landroid/content/ClipData;"
 private const val INTENT = "Landroid/content/Intent;"
 private const val TEXT = "Ljava/lang/CharSequence;"
+private const val PACKAGES = "Landroid/content/pm/PackageManager;"
+private const val COMPONENT = "Landroid/content/ComponentName;"
+private const val LAUNCH_SCREEN = "Landroid/window/SplashScreen;"
 
 // Android's own method to the one that takes its place. That one is static and takes the
 // same registers: the object of a virtual call comes first.
@@ -30,23 +33,35 @@ private val REPLACED = mapOf(
     "$INTENT->createChooser($INTENT$TEXT)$INTENT" to "$EXTENSION_PACKAGE/CleanLinks;->createChooser($INTENT$TEXT)$INTENT",
     "$INTENT->createChooser($INTENT${TEXT}Landroid/content/IntentSender;)$INTENT" to
         "$EXTENSION_PACKAGE/CleanLinks;->createChooser($INTENT${TEXT}Landroid/content/IntentSender;)$INTENT",
+    "$PACKAGES->setComponentEnabledSetting(${COMPONENT}II)V" to
+        "$EXTENSION_PACKAGE/AppIcon;->enable($PACKAGES${COMPONENT}II)V",
+    "$PACKAGES->setComponentEnabledSettings(Ljava/util/List;)V" to
+        "$EXTENSION_PACKAGE/AppIcon;->enable(${PACKAGES}Ljava/util/List;)V",
+    "$LAUNCH_SCREEN->setSplashScreenTheme(I)V" to "$EXTENSION_PACKAGE/AppIcon;->launchScreen(${LAUNCH_SCREEN}I)V",
 )
+
+private val OWNERS = REPLACED.keys.map { it.substringBefore("->") }.toSet()
+
+/** Not every version of Instagram makes these: only that they are missing says nothing. */
+private val OPTIONAL = listOf("IntentSender", "setComponentEnabledSettings(", "setSplashScreenTheme")
 
 private val CALLS = setOf(
     Opcode.INVOKE_VIRTUAL, Opcode.INVOKE_VIRTUAL_RANGE, Opcode.INVOKE_STATIC, Opcode.INVOKE_STATIC_RANGE,
+    Opcode.INVOKE_INTERFACE, Opcode.INVOKE_INTERFACE_RANGE,
 )
 
 private val Instruction.replaced: String?
     get() = if (opcode !in CALLS) null else ((this as ReferenceInstruction).reference as? MethodReference)?.let {
         // Most calls are none of these: a look at the class spares putting the rest together.
-        if (it.definingClass != MANAGER && it.definingClass != CLIP && it.definingClass != INTENT) null
+        if (it.definingClass !in OWNERS) null
         else "${it.definingClass}->${it.name}(${it.parameterTypes.joinToString("")})${it.returnType}"
     }?.takeIf { it in REPLACED }
 
 /**
  * What Instagram hands to Android goes through the extension: notifications, which may have to
- * stay silent, and links it copies or shares. Android's names cannot be obfuscated, so every place
- * that makes one of these calls is found by the call itself.
+ * stay silent, links it copies or shares, and which launcher entry and launch screen it has, which
+ * is for [com.frostagram.patches.clone.appIconPatch] to say. Android's names cannot be obfuscated,
+ * so every place that makes one of these calls is found by the call itself.
  */
 @Suppress("unused")
 val androidCallsPatch = bytecodePatch(
@@ -88,8 +103,7 @@ val androidCallsPatch = bytecodePatch(
                 }
             }
         }
-        // The one with a sender is optional: only its absence says nothing.
-        REPLACED.keys.filter { it !in found && "IntentSender" !in it }.let {
+        REPLACED.keys.filter { call -> call !in found && OPTIONAL.none { it in call } }.let {
             if (it.isNotEmpty()) throw PatchException("Instagram no longer calls $it")
         }
     }

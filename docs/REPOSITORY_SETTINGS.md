@@ -35,8 +35,12 @@ mental-health
 
 ## Update check
 
-`Project.REPO` in the extension is empty, which turns off everything about updates. Once there are
-releases, put the repository's `owner/name` there.
+The app looks at the latest release of the repository in `Project.REPO`. For a new version:
+
+1. Raise `VERSION` in `Project.java` and `version` in `gradle.properties`, and add it to the changelog.
+2. Tag the release `v` and that version, such as `v1.1`. A newer tag is what the app goes by.
+3. Attach the clone build as `FrostAgram.apk`, signed with the same key as before.
+4. List what is new with `- ` at the start of each line: only those lines are shown in the app.
 
 ## Discussions
 

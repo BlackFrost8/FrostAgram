@@ -149,7 +149,7 @@ public final class DebugBridge {
      * against the live GitHub release instead of waiting for a new one to exist.
      * Null in a release build, because nothing installs this class there.
      */
-    private static final String PRETEND_VERSION = "1.0.0.0.0";
+    private static final String PRETEND_VERSION = "0.9";
 
     /** @see #PRETEND_VERSION */
     public static String pretendInstalledVersion() {

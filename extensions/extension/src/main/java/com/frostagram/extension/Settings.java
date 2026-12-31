@@ -1125,6 +1125,8 @@ public final class Settings {
         addRow(context, display, "No HDR", "force_sdr", Config.isForceSdr());
         addRow(context, display, "Grayscale", "grayscale", Config.isGrayscale());
         addRow(context, display, "Hide popups", "hide_toasts", Config.arePopupsHidden());
+        // Otherwise on the page of the theme, which older phones do not have.
+        if (!Tint.isAvailable()) ThemeSettings.iconSwitch(context, display);
         sealGroup(context, display);
     }
 
@@ -1171,7 +1173,8 @@ public final class Settings {
 
         if (Project.hasReleases()) {
             LinearLayout updates = addSection(context, column, "Updates");
-            addRow(context, updates, "Look for updates", "auto_update", Config.isAutoUpdateEnabled());
+            addSwitch(context, updates, "Look for updates", null, "Look for updates", Config.isAutoUpdateEnabled(),
+                    on -> Config.putBoolean("auto_update", on));
             addSectionRow(context, updates, "Look now", null, () -> UpdateChecker.checkNow(context));
             sealGroup(context, updates);
         }

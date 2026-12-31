@@ -1,4 +1,5 @@
-"""Check revision discovery using the updater's existing version comparison."""
+#!/usr/bin/env python3
+"""Check how a newer release is recognised, and what is read from GitHub's answer about it."""
 from pathlib import Path
 import os
 import re
@@ -8,49 +9,141 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+SOURCE = ROOT / 'extensions/extension/src/main/java/com/frostagram/extension'
 
+# As GitHub answers, without what nobody reads: the uploader is an object inside the asset.
+JSON = (
+    '{"url":"https://api.github.com/repos/o/r/releases/1","author":{"login":"o","id":1},"tag_name":"v1.10","name":"FrostAgram 1.10",'
+    '"assets":[{"url":"x","id":2,"name":"notes.txt","uploader":{"login":"o","id":1},"size":12,'
+    '"browser_download_url":"https://github.com/o/r/releases/download/v1.10/notes.txt"},'
+    '{"url":"y","id":3,"name":"FrostAgram.apk","uploader":{"login":"o","id":1},"content_type":"z","size":382928216,"digest":"sha256:1",'
+    '"browser_download_url":"https://github.com/o/r/releases/download/v1.10/FrostAgram.apk"}],'
+    r'"body":"## New\r\n\r\n- A \"lantern\" \u2013 yours"}'
+)
 
-class ReleaseVersionTests(unittest.TestCase):
-    def test_numeric_revision_update_and_future_bases(self):
-        source = ROOT / 'extensions/extension/src/main/java/com/frostagram/extension'
-        updater = (source / 'UpdateChecker.java').read_text()
-        methods = []
-        for signature in ('static String normalize', 'static boolean isNewer', 'private static int parse'):
-            match = re.search(r'    ' + re.escape(signature) + r'\(.*?\n    }', updater, re.S)
-            self.assertIsNotNone(match)
-            methods.append(match.group(0))
-        harness = '''package com.frostagram.extension;
-public class RevisionHarness {
-''' + '\n'.join(methods) + '''
-    static void check(boolean value) { if (!value) throw new AssertionError(); }
-    public static void main(String[] args) {
-        String base = "455.0.0.51.72";
-        String latest = normalize("v455-0-0-51-72-1");
-        check(isNewer(latest, base)); // Current public build detects the revision.
-        check(latest.equals(ReleaseVersion.forInstagram(base)));
-        check(!isNewer(latest, ReleaseVersion.forInstagram(base))); // No update loop.
-        check(isNewer("455.0.0.51.72.2", ReleaseVersion.forInstagram(base)));
-        check(isNewer("456.0.0.1.1", ReleaseVersion.forInstagram(base)));
-        check("456.0.0.1.1".equals(ReleaseVersion.forInstagram("456.0.0.1.1")));
-        check(ReleaseVersion.forInstagram(null) == null);
-        String current = "457.0.0.55.73";
-        String revision = normalize("v457-0-0-55-73-1");
-        check(isNewer(revision, current)); // v457-0-0-55-73 builds are offered the revision.
-        check(revision.equals(ReleaseVersion.forInstagram(current)));
-        check(!isNewer(revision, ReleaseVersion.forInstagram(current))); // No update loop.
-        check(isNewer("458.0.0.1.1", ReleaseVersion.forInstagram(current)));
-        System.out.println("Release revision: old-client discovery, no repeat prompt, next revision and future bases OK");
+METHODS = ('static String extractReleaseBody', 'private static String extractTagName', 'private static String stringField',
+           'static String extractApkUrl', 'private static int apkAt', 'static long extractApkSize',
+           'static String normalize', 'static boolean isNewer', 'private static int parse')
+
+HARNESS = r'''public class Harness {
+%s
+    static void check(String what, boolean ok) { if (!ok) throw new AssertionError(what); }
+    public static void main(String[] args) throws Exception {
+        String json = java.nio.file.Files.readString(java.nio.file.Path.of(args[0])), version = args[1], tag = normalize(extractTagName(json));
+        check("tag " + tag, tag.equals("1.10"));
+        check("newer", isNewer(tag, "1.9") && isNewer("1.1", "1.0") && isNewer("2.0", "1.9.5") && isNewer("1.1.1", "1.1"));
+        check("not newer", !isNewer("1.1", "1.1") && !isNewer("1.1", "1.1.0") && !isNewer("1.0", "1.1") && !isNewer("1.9", tag));
+        // The tag this very version is released under must not be offered to it.
+        check("itself", !isNewer(normalize("v" + version), version));
+        check("notes", "## New\n\n- A \"lantern\" \u2013 yours".equals(extractReleaseBody(json)));
+        check("url " + extractApkUrl(json), extractApkUrl(json).endsWith("/v1.10/FrostAgram.apk"));
+        check("size " + extractApkSize(json), extractApkSize(json) == 382928216L);
+        check("size after a space", extractApkSize(json.replace("\"size\":", "\"size\": ")) == 382928216L);
+        String none = json.replace(".apk\"", ".zip\"");
+        check("no APK", extractApkUrl(none) == null && extractApkSize(none) == -1 && extractApkUrl("") == null && extractApkUrl(null) == null);
+        System.out.println("Releases: newer ones, their notes and their APK OK");
     }
 }
 '''
-        home = Path(os.environ.get('JAVA_HOME', '/Library/Java/JavaVirtualMachines/jdk-21.jdk/Contents/Home'))
-        javac = str(home / 'bin/javac') if (home / 'bin/javac').exists() else shutil.which('javac')
-        java = str(home / 'bin/java') if (home / 'bin/java').exists() else shutil.which('java')
+
+
+# A server that drops the line now and then, and starts over once.
+BROKEN = r'''import java.io.*;
+import java.net.*;
+import java.nio.file.*;
+import java.util.*;
+public class Broken {
+    static class Release { String apkUrl; long size; }
+    static final String USER_AGENT = "test";
+    static final Release release = new Release();
+    static volatile boolean cancelled;
+    static long shown;
+    static void setProgress(long done, long total) {
+        if (done < 0 || total != release.size || done > total) throw new AssertionError(done + "/" + total);
+        shown = done;
+    }
+%s
+    public static void main(String[] args) throws Exception {
+        byte[] apk = new byte[3_000_000];
+        new Random(1).nextBytes(apk);
+        List<String> asked = Collections.synchronizedList(new ArrayList<>());
+        ServerSocket server = new ServerSocket(0, 9, InetAddress.getLoopbackAddress());
+        Thread serves = new Thread(() -> {
+            try {
+                while (true) try (Socket one = server.accept()) {
+                    BufferedReader in = new BufferedReader(new InputStreamReader(one.getInputStream()));
+                    int from = 0;
+                    for (String line; (line = in.readLine()) != null && !line.isEmpty(); )
+                        if (line.toLowerCase().startsWith("range: bytes=")) from = Integer.parseInt(line.substring(13, line.length() - 1));
+                    asked.add("" + from);
+                    int at = asked.size();
+                    // The third time it does not do parts.
+                    if (at == 3) from = 0;
+                    OutputStream out = one.getOutputStream();
+                    out.write(("HTTP/1.1 " + (from > 0 ? "206 Partial Content" : "200 OK") + "\r\nContent-Length: " + (apk.length - from) + "\r\n\r\n").getBytes());
+                    out.write(apk, from, at < 5 ? Math.min(700_000, apk.length - from) : apk.length - from);
+                    out.flush();
+                }
+            } catch (IOException e) { }
+        });
+        serves.setDaemon(true);
+        serves.start();
+        release.apkUrl = "http://127.0.0.1:" + server.getLocalPort() + "/FrostAgram.apk";
+        release.size = apk.length;
+        File dest = new File(args[0]);
+        int tries = 0;
+        while (true) {
+            tries++;
+            try { downloadRest(dest); break; } catch (IOException e) { if (tries > 9) throw e; }
+        }
+        if (tries != 5 || shown != apk.length) throw new AssertionError(tries + " tries, " + shown + " shown, asked for " + asked);
+        if (!Arrays.equals(apk, Files.readAllBytes(dest.toPath()))) throw new AssertionError("other bytes, asked for " + asked);
+        System.out.println("Download: goes on where it broke off OK");
+    }
+}
+'''
+
+
+def constant(name, text):
+    return re.search(name + r' = ("[^;]*?")[;,]', text).group(1)
+
+
+def tool(name):
+    home = Path(os.environ.get('JAVA_HOME', '/Library/Java/JavaVirtualMachines/jdk-21.jdk/Contents/Home'))
+    return next((str(p) for p in (home / 'bin' / name, home / 'bin' / (name + '.exe')) if p.exists()), None) or shutil.which(name)
+
+
+class ReleaseVersionTests(unittest.TestCase):
+    def test_newer_release_and_its_apk(self):
+        updater = (SOURCE / 'UpdateChecker.java').read_text(encoding='utf-8')
+        parts = ['    private static final String ASSET_URL = %s;' % constant('ASSET_URL', updater)]
+        for signature in METHODS:
+            match = re.search(r'    ' + re.escape(signature) + r'\(.*?\n    }', updater, re.S)
+            self.assertIsNotNone(match, signature)
+            parts.append(match.group(0))
+        project = (SOURCE / 'Project.java').read_text(encoding='utf-8')
         with tempfile.TemporaryDirectory() as directory:
-            temp = Path(directory)
-            (temp / 'RevisionHarness.java').write_text(harness)
-            subprocess.run([javac, '-d', directory, str(source / 'ReleaseVersion.java'), str(temp / 'RevisionHarness.java')], check=True)
-            subprocess.run([java, '-cp', directory, 'com.frostagram.extension.RevisionHarness'], check=True)
+            source = Path(directory) / 'Harness.java'
+            source.write_text(HARNESS % '\n'.join(parts), encoding='utf-8')
+            subprocess.run([tool('javac'), '-encoding', 'UTF-8', '-d', directory, str(source)], check=True)
+            # In a file: a command line on Windows does not keep the quotes.
+            (Path(directory) / 'latest.json').write_text(JSON, encoding='utf-8')
+            subprocess.run([tool('java'), '-cp', directory, 'Harness', str(Path(directory) / 'latest.json'),
+                            constant('VERSION', project).strip('"')], check=True)
+
+    def test_download_goes_on_where_it_broke_off(self):
+        updater = (SOURCE / 'UpdateChecker.java').read_text(encoding='utf-8')
+        method = re.search(r'        private void downloadRest\(.*?\n        }\n', updater, re.S).group(0).replace('private void', 'static void')
+        with tempfile.TemporaryDirectory() as directory:
+            (Path(directory) / 'Broken.java').write_text(BROKEN.replace('%s', method), encoding='utf-8')
+            subprocess.run([tool('javac'), '-encoding', 'UTF-8', '-d', directory, str(Path(directory) / 'Broken.java')], check=True)
+            subprocess.run([tool('java'), '-cp', directory, 'Broken', str(Path(directory) / 'update.apk')], check=True, timeout=60)
+
+    def test_version_is_the_same_everywhere(self):
+        version = constant('VERSION', (SOURCE / 'Project.java').read_text(encoding='utf-8')).strip('"')
+        gradle = re.search(r'^version = (\S+)$', (ROOT / 'gradle.properties').read_text(encoding='utf-8'), re.M).group(1)
+        changes = re.search(r'^## (\S+)', (ROOT / 'CHANGELOG.md').read_text(encoding='utf-8'), re.M).group(1)
+        self.assertEqual((version + '.0', version), (gradle, changes))
 
 
 if __name__ == '__main__':

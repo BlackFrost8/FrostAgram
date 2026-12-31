@@ -209,9 +209,9 @@ public final class Config {
         prefs.edit().putBoolean("hardcore_mode", true).apply();
     }
 
-    /** Whether to check GitHub for a newer release on launch. On by default. */
+    /** Whether to ask GitHub for a newer release once a day. On by default. */
     public static boolean isAutoUpdateEnabled() {
-        return getBlocked("auto_update", false);
+        return getBlocked("auto_update", true);
     }
 
     /**
@@ -525,8 +525,8 @@ public final class Config {
 
     /**
      * Tag of the newest release the last update check found ahead of the running
-     * version ("v456-0-0-24-78"), or null when the check found nothing newer. Drives
-     * the red dot on the settings tab between launches.
+     * version ("v1.1"), or null when the check found nothing newer. Drives the dot on
+     * the settings button between launches.
      */
     public static String getLatestKnownRelease() {
         SharedPreferences prefs = prefs();
@@ -540,32 +540,22 @@ public final class Config {
         else prefs.edit().putString("latest_known_release", tag).apply();
     }
 
-    /**
-     * Tag of the release whose "Update available" page was closed without updating,
-     * or null. From then on that release is announced by a smaller reminder card.
-     */
-    public static String getDismissedUpdate() {
+    /** Tag of the release the user has been told about, or null. It is not brought up again. */
+    static String getAnnouncedUpdate() {
         return getString("update_dismissed_tag", null);
     }
 
-    public static void setDismissedUpdate(String tag) {
+    static void setAnnouncedUpdate(String tag) {
         putString("update_dismissed_tag", tag);
     }
 
-    /** Launches since the dismissed release was last announced. */
-    public static int getLaunchesSinceUpdateReminder() {
-        SharedPreferences prefs = prefs();
-        try {
-            return prefs == null ? 0 : prefs.getInt("update_reminder_launches", 0);
-        } catch (ClassCastException e) {
-            return 0;
-        }
+    /** When GitHub was last asked for a newer release, or 0. */
+    static long getUpdateCheckedAt() {
+        return getLong("update_checked_at", 0L);
     }
 
-    public static void setLaunchesSinceUpdateReminder(int launches) {
-        SharedPreferences prefs = prefs();
-        if (prefs == null) return;
-        prefs.edit().putInt("update_reminder_launches", launches).apply();
+    static void setUpdateCheckedAt(long millis) {
+        putLong("update_checked_at", millis);
     }
 
     public static void setNeedsRestart() { sNeedsRestart = true; }

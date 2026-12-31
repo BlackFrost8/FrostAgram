@@ -79,7 +79,9 @@ silent; what is in them is neither read nor kept.
 
 ## Updates
 
-This version has no update check, so FrostAgram connects to nothing but Instagram.
+Once a day FrostAgram asks GitHub which version is the newest. It sends nothing about you or your
+account, but GitHub sees your IP address, as any website does. *About > Look for updates* turns it
+off, and then FrostAgram connects to nothing but Instagram.
 
 ## Recommendation
 

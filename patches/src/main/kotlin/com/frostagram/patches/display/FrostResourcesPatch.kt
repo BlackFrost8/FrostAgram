@@ -2,6 +2,7 @@ package com.frostagram.patches.display
 
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.resourcePatch
+import com.frostagram.patches.clone.instagramIconPatch
 import java.io.File
 import java.util.concurrent.ConcurrentSkipListMap
 import java.util.concurrent.atomic.AtomicInteger
@@ -172,6 +173,9 @@ private fun hex(argb: Int) = "#%08x".format(argb)
 // Instagram's look is named theme values, colours and gradient drawings. Each is replaced
 // under its own name, so whatever uses it follows, in both the light and the dark theme.
 internal val frostResourcesPatch = resourcePatch {
+    // Its launch logo is replaced below, and kept for whoever wants Instagram's icon.
+    dependsOn(instagramIconPatch)
+
     execute {
         val folders = get("res").listFiles()?.filter { it.isDirectory }.orEmpty()
         fun kind(folder: File) = folder.name.substringBefore('-')

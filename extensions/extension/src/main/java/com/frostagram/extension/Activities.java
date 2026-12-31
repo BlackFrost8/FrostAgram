@@ -11,7 +11,10 @@ import android.view.Window;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Set;
+import java.util.WeakHashMap;
 
 /**
  * Finds the live Activity that owns a view, for FrostAgram's dialogs.
@@ -27,6 +30,8 @@ final class Activities {
 
     private static final List<WeakReference<Activity>> ALIVE = new ArrayList<>();
     private static WeakReference<Activity> resumed = new WeakReference<>(null);
+    /** Those on the screen, or about to be. */
+    private static final Set<Activity> STARTED = Collections.newSetFromMap(new WeakHashMap<>());
     private static boolean registered;
 
     private Activities() {}
@@ -56,6 +61,7 @@ final class Activities {
             @Override public void onActivityPreCreated(Activity a, Bundle state) { Tint.load(a); }
             @Override public void onActivityCreated(Activity a, Bundle state) { remember(a); }
             @Override public void onActivityStarted(Activity a) {
+                STARTED.add(a);
                 remember(a);
                 Frost.install(a);
             }
@@ -70,7 +76,10 @@ final class Activities {
                 Tint.onLeft(a);
                 if (resumed.get() == a) UsageClock.onPaused();
             }
-            @Override public void onActivityStopped(Activity a) {}
+            @Override public void onActivityStopped(Activity a) {
+                STARTED.remove(a);
+                if (STARTED.isEmpty() && !a.isChangingConfigurations()) AppIcon.onLeft(a);
+            }
             @Override public void onActivitySaveInstanceState(Activity a, Bundle state) {}
             @Override public void onActivityDestroyed(Activity a) { forget(a); }
         });

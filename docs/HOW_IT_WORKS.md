@@ -559,16 +559,19 @@ Note: despite the name, `/feed/reels_tray` is the stories tray endpoint in Insta
 
 Content selection is restricted to Instagram hosts and uses `String.contains()` on the URI path. Instagram changes URL shapes over time; adjust the rules in `extensions/.../Block.java` if a block stops matching.
 
-## Release revisions
+## Updates
 
-This comes from FeurStagram and only matters once there are releases: `Project.REPO` names the
-repository to look at, and nothing asks for updates while it is empty.
+`UpdateChecker` asks GitHub for the latest release of `Project.REPO` once a day and compares its tag with
+`Project.VERSION`. Instagram's own version number stays as it is and plays no part. A new release is shown
+once, on a card; after that it is the dot on the settings button and a row in the settings. The release's
+APK can only update an app with the package `Project.PACKAGE`: any other build gets a link to the release.
 
-A numeric suffix such as `v455-0-0-51-72-1` identifies a new patch release on the
-same Instagram base. `ReleaseVersion` maps that base to the revised updater identity;
-Instagram's package version and network identity remain unchanged. When preparing
-another revision, update that mapping. Other Instagram bases keep their original
-release identity until explicitly revised.
+## Launcher icon
+
+`AppIconPatch` gives twelve of Instagram's spare launcher entries (`MainTabActivity.neon` and so on) our icons
+and tells `AppIcon` which is which. `AppIcon` switches them when the last screen has stopped. Instagram
+switches entries itself, when it starts and after an update, so `AndroidCallsPatch` sends its calls to
+`setComponentEnabledSetting` through `AppIcon`, which leaves out those of the launcher.
 
 ## Project structure
 
@@ -587,6 +590,7 @@ FrostAgram/
 │       └── clone/                # Side-by-side package/label rename
 └── extensions/                   # Runtime code (Java), compiled and merged in
     └── .../com/frostagram/extension/
+        ├── AppIcon.java          # The launcher icon and the launch screen in the theme's colour
         ├── Block.java            # URI blocking rules + feed-item type filter
         ├── LimitFeed.java        # Following-feed header rewrite
         ├── Config.java           # SharedPreferences toggles + permanent lock
@@ -636,7 +640,7 @@ FrostAgram/
         ├── TutorialStage.java    # The cellar on them
         ├── QuoicouviewIntro.java # One-time card presenting Cold Cellar mode
         ├── DebugBridge.java      # Dev-only ADB bridge over the settings (--debug builds)
-        └── UpdateChecker.java    # On-launch GitHub release check (off without a repository)
+        └── UpdateChecker.java    # Newer releases on GitHub: look, tell, install
 ```
 
 ## Design

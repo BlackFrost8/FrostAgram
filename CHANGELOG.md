@@ -2,6 +2,17 @@
 
 Everything up to `v458-0-0-58-163` is from FeurStagram, which FrostAgram is based on.
 
+## 1.1 (January 2027)
+
+Built for Instagram 458.0.0.58.163.
+
+### Added
+
+- The app icon and the launch screen follow your theme color.
+- *Theme > Instagram icon* brings back the normal Instagram icon.
+- FrostAgram tells you once when there is a new version, and can install it for you. You can turn
+  this off under *About*.
+
 ## 1.0 (December 2026)
 
 The first version of FrostAgram. Built for Instagram 458.0.0.58.163.

@@ -232,6 +232,12 @@ lantern hanging in it, in a cyan gradient on black. `AppIconPatch.kt` puts the i
 every density, along with a one-colour version for Android's themed icons. The logo on the launch
 screen (`frostagram/launch/`) is the same drawing without its background.
 
+Those are the cyan ones. For the other colours at the top of the *Theme* page `LanternIcon.kt` writes the
+same drawing as vectors, so a change to the SVG has to be made there as well. A launcher icon cannot be
+recoloured while the app runs: each colour has an entry of the launcher, all but one switched off, and
+`AppIcon.java` switches them once the app is left. They are the entries Instagram brings for icons of its
+own, so its code knows them, and one of them has Instagram's icon. A colour in between gets the closest.
+
 ### Icons
 
 There is still no `res/`, but Instagram ships its own icon set, so FrostAgram borrows
@@ -274,7 +280,7 @@ text by swapping its colour.
 
 ### Pages vs cards
 
-- **A task gets a page.** Settings, "Update available", the download progress. Use
+- **A task gets a page.** Settings, the download progress. Use
   `Settings.newPage(context)` + `Settings.newPageDialog(...)`. Full screen, never a popup.
 - **A question or a notice gets a card.** Restart? Enable the permanent lock? What's new?
   Use `Settings.cardFrame(context)` + `Settings.addCard(...)`, centred, dimmed behind.

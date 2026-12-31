@@ -66,7 +66,7 @@ final class ThemeSettings {
 
     private static final class Theme implements Subject {
         final Lantern lantern;
-        CellarSwitch vibrancy;
+        CellarSwitch vibrancy, icon;
         Presets presets;
 
         Theme(Lantern lantern) {
@@ -84,9 +84,12 @@ final class ThemeSettings {
             lantern.repaint();
             // Not there yet the first time.
             if (vibrancy == null || presets == null) return;
-            vibrancy.repaint();
             presets.follow();
-            Settings.nameOf(vibrancy).setTextColor(Settings.ON_SURFACE);
+            for (CellarSwitch one : new CellarSwitch[]{vibrancy, icon}) {
+                if (one == null) continue;
+                one.repaint();
+                Settings.nameOf(one).setTextColor(Settings.ON_SURFACE);
+            }
         }
 
         @Override public boolean hasGreys() { return false; }
@@ -124,6 +127,7 @@ final class ThemeSettings {
                 picker.follow(false);
                 pages.recolor.run();
             });
+            theme.icon = iconSwitch(context, look);
             Settings.sealGroup(context, look);
             LinearLayout.LayoutParams lookLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -137,6 +141,12 @@ final class ThemeSettings {
             // Next to the page's name, where it is on the screen however many presets there are.
             pages.corner("Advanced", () -> ToneSettings.open(pages, 1));
         });
+    }
+
+    /** For who would rather not have the icon in their colour. Null if there is no other. */
+    static CellarSwitch iconSwitch(Context context, LinearLayout parent) {
+        return !AppIcon.isAvailable() ? null : Settings.addSwitch(context, parent, "Instagram icon", null, "Instagram icon",
+                AppIcon.isInstagrams(), AppIcon::setInstagrams);
     }
 
     /** The colours that were kept, each with a tap to have them back, and the button that keeps those of now. */

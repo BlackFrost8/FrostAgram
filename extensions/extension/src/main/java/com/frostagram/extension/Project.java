@@ -6,13 +6,16 @@ package com.frostagram.extension;
  */
 final class Project {
 
-    static final String NAME = "FrostAgram", VERSION = "1.0";
+    static final String NAME = "FrostAgram", VERSION = "1.1";
 
     /**
      * The GitHub repository whose releases are updates of this app, "owner/name". While it is empty
      * there are none: nothing asks GitHub, and the settings have no page about updates.
      */
-    static final String REPO = "";
+    static final String REPO = "BlackFrost8/FrostAgram";
+
+    /** The package of the APK in those releases. It can only update an app with the same one. */
+    static final String PACKAGE = "com.instagram.android.frostagram";
 
     /** What it is built on. */
     static final String FEURSTAGRAM = "https://github.com/jean-voila/FeurStagram",

@@ -199,6 +199,35 @@ final class Shade {
         return high;
     }
 
+    /**
+     * Which of these looks most like a colour. How light it is counts little: a dark blue is a
+     * blue rather than a grey.
+     */
+    static int nearest(int color, int[] among) {
+        int at = 0;
+        double least = Double.MAX_VALUE;
+        double[] own = tone(color);
+        for (int i = 0; i < among.length; i++) {
+            double[] other = tone(among[i]);
+            double light = 0.3 * (own[0] - other[0]), red = own[1] - other[1], yellow = own[2] - other[2];
+            double away = light * light + red * red + yellow * yellow;
+            if (away >= least) continue;
+            least = away;
+            at = i;
+        }
+        return at;
+    }
+
+    /** A colour as bright as it goes, as an eye sees it (OKLab): how light, how red, how yellow. */
+    private static double[] tone(int color) {
+        int rgb = color & 0xFFFFFF, most = Math.max(rgb >> 16, Math.max(rgb >> 8 & 255, rgb & 255));
+        if (most > 0) rgb = scaled(rgb, 255.0 / most);
+        double red = linear(rgb >> 16 & 255), green = linear(rgb >> 8 & 255), blue = linear(rgb & 255);
+        double l = Math.cbrt(0.4122 * red + 0.5363 * green + 0.0514 * blue), m = Math.cbrt(0.2119 * red + 0.6807 * green + 0.1074 * blue),
+                s = Math.cbrt(0.0883 * red + 0.2817 * green + 0.63 * blue);
+        return new double[]{0.2105 * l + 0.7936 * m - 0.0041 * s, 1.978 * l - 2.4286 * m + 0.4506 * s, 0.0259 * l + 0.7828 * m - 0.8087 * s};
+    }
+
     static float hue(int color) {
         int red = color >> 16 & 255, green = color >> 8 & 255, blue = color & 255;
         int most = Math.max(red, Math.max(green, blue)), range = most - Math.min(red, Math.min(green, blue));

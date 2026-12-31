@@ -40,6 +40,7 @@ import android.widget.Toast;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
@@ -55,14 +56,11 @@ import java.util.WeakHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Checks GitHub for a newer FrostAgram release and, if found, shows what changed
- * and installs it in place — no browser required.
+ * Asks GitHub for a newer FrostAgram release, says what changed and installs it, without a browser.
  *
- * The flow is three screens: a full-screen "update available" page carrying the
- * release's own notes, a full-screen progress page while the APK downloads and is
- * staged, and then Android's own install confirmation. A release whose page was
- * closed without updating is announced again every {@link #REMINDER_EVERY} launches,
- * by a centred card instead of the page.
+ * It does so by itself once a day, and shows a new release once, on a card with its own notes.
+ * After that there is only the dot on the settings button and a row in the settings. Whoever wants
+ * it gets a page with the download's progress, and then Android's own question.
  *
  * The download is done here rather than handed to the system
  * {@code DownloadManager} so its progress can be shown in the page and cancelled;
@@ -80,9 +78,10 @@ public final class UpdateChecker implements Runnable {
     private static final String LATEST_PAGE = "https://github.com/" + Project.REPO + "/releases/latest";
     private static final String RELEASE_BY_TAG = "https://api.github.com/repos/" + Project.REPO + "/releases/tags/";
     private static final String USER_AGENT = "FrostAgram-UpdateCheck";
+    private static final String ASSET_URL = "\"browser_download_url\"";
 
-    /** A dismissed release comes back as a reminder card every this many launches. */
-    private static final int REMINDER_EVERY = 2;
+    /** How long before it looks again by itself. */
+    private static final long CHECK_EVERY_MS = 24 * 60 * 60 * 1000L;
 
     /** Action prefix for the per-session PackageInstaller status callback. */
     private static final String INSTALL_ACTION = "com.frostagram.extension.INSTALL_STATUS";
@@ -104,6 +103,11 @@ public final class UpdateChecker implements Runnable {
      */
     private static volatile boolean updateInFlight;
 
+    /** Android's question whether to install it, for when the app is on the screen again. */
+    private static volatile Intent installPrompt;
+    private static final String READY_CHANNEL = "frostagram_update_ready";
+    private static final int READY_ID = 0x4645_5553;
+
     private final Context context;
     /** Manual checks always run and report the outcome (up-to-date / failure). */
     private final boolean manual;
@@ -120,11 +124,31 @@ public final class UpdateChecker implements Runnable {
         launchWatcherInstalled = true;
         foregroundActivity = new WeakReference<>(activity);
         activity.getApplication().registerActivityLifecycleCallbacks(new LaunchWatcher(activity));
+        Context app = activity.getApplicationContext();
+        new Thread(() -> clearDownload(app), "FrostAgram-update-clear").start();
         checkAutomatically(activity);
     }
 
+    /** An update ends the app it is installed over, before that can delete the download. So the new one does. */
+    private static void clearDownload(Context context) {
+        try {
+            if (!updateInFlight) downloadIn(context).delete();
+        } catch (Throwable ignored) {
+            // no storage at the moment
+        }
+    }
+
+    private static File downloadIn(Context context) {
+        File dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+        if (dir == null) throw new IllegalStateException("no download dir");
+        return new File(dir, UPDATE_FILE_NAME);
+    }
+
     private static void checkAutomatically(Activity activity) {
-        if (!Config.isAutoUpdateEnabled() || !automaticCheckRunning.compareAndSet(false, true)) return;
+        // The very first start belongs to the tutorial.
+        if (!Config.isAutoUpdateEnabled() || !Config.isOnboardingDone()) return;
+        long since = System.currentTimeMillis() - Config.getUpdateCheckedAt();
+        if (since >= 0 && since < CHECK_EVERY_MS || !automaticCheckRunning.compareAndSet(false, true)) return;
         if (DebugBridge.isNetworkTraceEnabled()) Log.i("FrostUpdate", "automatic check started");
         new Thread(new UpdateChecker(activity, false), "FrostAgram-update-check").start();
     }
@@ -150,6 +174,11 @@ public final class UpdateChecker implements Runnable {
 
         @Override public void onActivityResumed(Activity activity) {
             foregroundActivity = new WeakReference<>(activity);
+            Intent confirm = installPrompt;
+            if (confirm != null) {
+                forgetPrompt(activity.getApplicationContext());
+                ask(activity, confirm);
+            }
             if (checkOnResume) {
                 checkOnResume = false;
                 checkAutomatically(activity);
@@ -177,7 +206,6 @@ public final class UpdateChecker implements Runnable {
      */
     public static void checkNow(Context context) {
         if (context == null || !Project.hasReleases()) return;
-        Toast.makeText(context, "Checking for updates…", Toast.LENGTH_SHORT).show();
         new Thread(new UpdateChecker(context, true)).start();
     }
 
@@ -193,36 +221,24 @@ public final class UpdateChecker implements Runnable {
                 return;
             }
 
-            String installed = installedVersion(context);
-            boolean newer = isNewer(normalize(tag), installed);
-            // Remembered for the red dot on the settings button, whatever happens next.
+            Config.setUpdateCheckedAt(System.currentTimeMillis());
+            String version = normalize(tag);
+            boolean newer = isNewer(version, installedVersion());
+            // Remembered for the dot on the settings button, whatever happens next.
             Config.setLatestKnownRelease(newer ? tag : null);
             ProfileSettingsButton.refreshBadges();
-            if (newer) {
-                // The page comes up once per release. Once closed without updating,
-                // the release is announced by a reminder card every REMINDER_EVERY
-                // launches (cold starts and returns to the app); the dot stays.
-                boolean reminder = !manual && tag.equals(Config.getDismissedUpdate());
-                if (reminder) {
-                    int launches = Config.getLaunchesSinceUpdateReminder() + 1;
-                    Config.setLaunchesSinceUpdateReminder(launches);
-                    if (launches < REMINDER_EVERY) return;
-                }
-                final boolean devBuild = context.getPackageName().endsWith(".dev");
-                final String apkUrl = devBuild ? null : extractApkUrl(body, isCloneBuild());
-                final String notes = extractReleaseBody(body);
-                final long size = apkUrl == null ? 0 : extractApkSize(body, isCloneBuild());
+            if (newer && (manual || !tag.equals(Config.getAnnouncedUpdate()))) {
+                // The APK of a release is this very app, and not one that was built under another name.
+                boolean canInstall = Project.PACKAGE.equals(context.getPackageName());
+                Release release = new Release(tag, version, extractReleaseBody(body),
+                        canInstall ? extractApkUrl(body) : null, canInstall ? extractApkSize(body) : -1);
                 ui.post(() -> {
-                    Context target = manual ? context : foregroundActivity.get();
-                    if (target instanceof Activity
-                            && !((Activity) target).isFinishing() && !((Activity) target).isDestroyed()) {
-                        Release release = new Release(tag, notes, apkUrl, size);
-                        if (reminder) showReminder(target, release, installed);
-                        else showPrompt(target, release, installed);
-                    }
+                    // The settings are not always built on the screen they are over.
+                    Activity target = manual ? Activities.forContext(context) : foregroundActivity.get();
+                    if (Activities.isUsable(target)) showAvailable(target, release);
                 });
             } else if (manual) {
-                ui.post(() -> toast("This is the latest FrostAgram (" + installed + ")"));
+                ui.post(() -> toast("You have the latest version"));
             }
         } catch (Throwable t) {
             // Network/parse failures are non-fatal: silent for auto checks,
@@ -256,21 +272,17 @@ public final class UpdateChecker implements Runnable {
         Toast.makeText(context, message, Toast.LENGTH_LONG).show();
     }
 
-    /** True when this is the side-by-side clone package (asset name ends in -clone.apk). */
-    private boolean isCloneBuild() {
-        String pkg = context.getPackageName();
-        return pkg != null && pkg.endsWith(".frostagram");
-    }
-
     /** Everything the prompt and the download need about the release on offer. */
     private static final class Release {
         final String tag;
+        final String version;
         final String notes;
         final String apkUrl;
         final long size;
 
-        Release(String tag, String notes, String apkUrl, long size) {
+        Release(String tag, String version, String notes, String apkUrl, long size) {
             this.tag = tag;
+            this.version = version;
             this.notes = notes;
             this.apkUrl = apkUrl;
             this.size = size;
@@ -336,27 +348,21 @@ public final class UpdateChecker implements Runnable {
         return out.toString();
     }
 
-    /**
-     * Pick the download URL of the .apk asset matching this build: the
-     * "-clone.apk" asset for a clone install, the plain ".apk" asset otherwise.
-     * Returns null when no suitable asset is present.
-     */
-    static String extractApkUrl(String json, boolean clone) {
-        if (json == null) return null;
-        List<String> urls = new ArrayList<>();
-        int idx = 0;
-        while (true) {
-            String url = stringField(json, "\"browser_download_url\"", idx);
-            if (url == null) break;
-            urls.add(url);
-            idx = json.indexOf("\"browser_download_url\"", idx) + 1;
+    /** Where the release's APK is, or null if it has none. */
+    static String extractApkUrl(String json) {
+        int at = apkAt(json);
+        return at < 0 ? null : stringField(json, ASSET_URL, at);
+    }
+
+    /** Where in the JSON its address begins, or -1. */
+    private static int apkAt(String json) {
+        int at = json == null ? -1 : json.indexOf(ASSET_URL);
+        while (at >= 0) {
+            String url = stringField(json, ASSET_URL, at);
+            if (url != null && url.endsWith(".apk")) return at;
+            at = json.indexOf(ASSET_URL, at + 1);
         }
-        for (String url : urls) {
-            if (!url.endsWith(".apk")) continue;
-            boolean cloneAsset = url.endsWith("-clone.apk");
-            if (cloneAsset == clone) return url;
-        }
-        return null;
+        return -1;
     }
 
     /**
@@ -364,50 +370,38 @@ public final class UpdateChecker implements Runnable {
      * total before the first byte arrives; the server's Content-Length wins once
      * the download starts.
      */
-    static long extractApkSize(String json, boolean clone) {
-        if (json == null) return -1;
-        int idx = 0;
-        while (true) {
-            int at = json.indexOf("\"browser_download_url\"", idx);
-            if (at < 0) return -1;
-            String url = stringField(json, "\"browser_download_url\"", idx);
-            idx = at + 1;
-            if (url == null || !url.endsWith(".apk")) continue;
-            if (url.endsWith("-clone.apk") != clone) continue;
-            // "size" belongs to the same asset object, and GitHub emits it before
-            // browser_download_url — so search backwards from this asset's start.
-            int assetStart = json.lastIndexOf('{', at);
-            int size = assetStart < 0 ? -1 : json.indexOf("\"size\"", assetStart);
-            if (size < 0 || size > at) return -1;
-            int colon = json.indexOf(':', size);
-            int end = colon;
-            while (end + 1 < json.length() && Character.isDigit(json.charAt(end + 1))) end++;
-            try {
-                return Long.parseLong(json.substring(colon + 1, end + 1).trim());
-            } catch (Throwable t) {
-                return -1;
-            }
+    static long extractApkSize(String json) {
+        int at = apkAt(json);
+        if (at < 0) return -1;
+        // "size" belongs to the same asset object, and GitHub emits it before
+        // browser_download_url — so search backwards from this asset's start.
+        int assetStart = json.lastIndexOf('{', at);
+        int size = assetStart < 0 ? -1 : json.indexOf("\"size\"", assetStart);
+        if (size < 0 || size > at) return -1;
+        int colon = json.indexOf(':', size), end = colon + 1;
+        while (end < json.length() && json.charAt(end) == ' ') end++;
+        while (end < json.length() && Character.isDigit(json.charAt(end))) end++;
+        try {
+            return Long.parseLong(json.substring(colon + 1, end).trim());
+        } catch (Throwable t) {
+            return -1;
         }
     }
 
-    /** "v434-0-0-44-74" -> "434.0.0.44.74" so it matches the installed versionName. */
+    /** "v1.1" -> "1.1", to compare with {@link Project#VERSION}. */
     static String normalize(String tag) {
         if (tag == null) return "";
         String value = tag.trim();
         if (value.startsWith("v") || value.startsWith("V")) {
             value = value.substring(1);
         }
-        return value.replace('-', '.');
+        return value;
     }
 
-    /** Installed FrostAgram release, including a revision when assigned. "0" on failure. */
-    private static String installedVersion(Context context) {
-        // A debug build reports an ancient version so the whole update flow can be
-        // exercised against the real release. Always null in a release build.
+    /** A debug build says a very old one, so that the whole way can be tried with the real release. */
+    private static String installedVersion() {
         String pretend = DebugBridge.pretendInstalledVersion();
-        if (pretend != null) return pretend;
-        String real = realInstalledVersion(context);
-        return real == null ? "0" : real;
+        return pretend != null ? pretend : Project.VERSION;
     }
 
     /**
@@ -419,33 +413,18 @@ public final class UpdateChecker implements Runnable {
         // One remembered from another project's releases is none of ours.
         if (!Project.hasReleases()) return false;
         String latest = Config.getLatestKnownRelease();
-        Context app = Config.getAppContext();
-        if (latest == null || app == null) return false;
-        return isNewer(normalize(latest), installedVersion(app));
+        return latest != null && isNewer(normalize(latest), installedVersion());
     }
 
-    /** The pending release's version ("456.0.0.24.78"), or null when up to date. */
+    /** The pending release's version ("1.1"), or null when up to date. */
     static String pendingVersion() {
         return isUpdatePending() ? normalize(Config.getLatestKnownRelease()) : null;
     }
 
-    /** Open the "Update available" page for the pending release, from the settings. */
+    /** Show the pending release again, from the settings. */
     static void openPendingUpdate(Context context) {
         if (context == null) return;
         new Thread(new UpdateChecker(context, true), "FrostAgram-update-open").start();
-    }
-
-    /**
-     * The installed release identity, never the debug pretence. Package metadata
-     * stays Instagram's; only the updater and "What's new" use our revision tag.
-     */
-    private static String realInstalledVersion(Context context) {
-        try {
-            PackageManager pm = context.getPackageManager();
-            return ReleaseVersion.forInstagram(pm.getPackageInfo(context.getPackageName(), 0).versionName);
-        } catch (Throwable t) {
-            return null;
-        }
     }
 
     /** True if dotted version `latest` is strictly greater than `installed`. */
@@ -476,25 +455,23 @@ public final class UpdateChecker implements Runnable {
      * the app starts after it changed. A fresh install shows nothing — there is no
      * "new" to report — it just records where it started from.
      *
-     * Deliberately not gated on the automatic-update-check toggle: that toggle is
-     * about being nagged to update, not about being told what an update did.
+     * The notes are GitHub's as well, so whoever does not want it asked is not shown them.
      */
     public static void checkWhatsNew(final Context context) {
         if (context == null || whatsNewChecked) return;
         whatsNewChecked = true;
-        final String installed = realInstalledVersion(context);
-        if (installed == null) return;
+        final String installed = Project.VERSION;
         String seen = Config.getLastSeenVersion();
         if (seen == null) {
             Config.setLastSeenVersion(installed);
             return;
         }
         if (seen.equals(installed)) return;
-        if (!Project.hasReleases()) {
+        if (!Project.hasReleases() || !Config.isAutoUpdateEnabled()) {
             Config.setLastSeenVersion(installed);
             return;
         }
-        new Thread(() -> loadNotes(context, "v" + installed.replace('.', '-'), installed, true),
+        new Thread(() -> loadNotes(context, "v" + installed, installed, true),
                 "frostagram-whatsnew").start();
     }
 
@@ -532,7 +509,7 @@ public final class UpdateChecker implements Runnable {
                 String notes = extractReleaseBody(json);
                 if (notes == null) return;
                 new Handler(Looper.getMainLooper())
-                        .post(() -> showWhatsNew(context, tag == null ? "" : tag, notes));
+                        .post(() -> showWhatsNew(context, normalize(tag), notes));
             } catch (Throwable ignored) {
             }
         }, "frostagram-whatsnew-debug").start();
@@ -582,64 +559,10 @@ public final class UpdateChecker implements Runnable {
         }
     }
 
-    // --- "Update available" page ----------------------------------------------
+    // --- "Update available" -----------------------------------------------------
 
-    private static void showPrompt(Context context, Release release, String installed) {
-        try {
-            Dialog existing = availablePrompt.get();
-            if (updateInFlight || (existing != null && existing.isShowing())) return;
-            Settings.Page page = Settings.newPage(context);
-            Settings.addPageTitle(page, "Update available",
-                    "FrostAgram " + release.tag + "  ·  you have " + installed);
-
-            final Dialog dialog = Settings.newPageDialog(context, page.root);
-            final boolean[] accepted = {false};
-            dialog.setOnDismissListener(d -> {
-                if (availablePrompt.get() == dialog) availablePrompt.clear();
-                if (!accepted[0]) dismissedWithoutUpdating(release);
-            });
-
-            if (release.notes != null) {
-                LinearLayout notes = new LinearLayout(context);
-                notes.setOrientation(LinearLayout.VERTICAL);
-                notes.setBackground(Settings.roundedRect(Settings.SURFACE_CONTAINER, 24f, context));
-                int pad = Settings.dp(context, 20);
-                notes.setPadding(pad, Settings.dp(context, 8), pad, pad);
-                renderNotes(context, notes, release.notes);
-                page.content.addView(notes, marginParams(context,
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 16));
-            }
-
-            boolean canInstall = release.apkUrl != null;
-            if (!canInstall) {
-                TextView note = new TextView(context);
-                note.setText("No installable asset in this release — open the release page instead.");
-                Settings.body(note);
-                page.content.addView(note, marginParams(context,
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 16));
-            }
-
-            Button later = Settings.makeButton(context, "Later", 0, Settings.ON_SURFACE, false);
-            later.setBackground(Settings.outlined(context, Settings.OUTLINE_VARIANT));
-            later.setOnClickListener(v -> dialog.dismiss());
-            page.addAction(later);
-
-            Button update = Settings.makeButton(context,
-                    canInstall ? "Update" : "Release page", Settings.PRIMARY, Settings.ON_PRIMARY, true);
-            update.setOnClickListener(v -> proceed(context, release, dialog, accepted));
-            page.addAction(update);
-
-            dialog.show();
-            availablePrompt = new WeakReference<>(dialog);
-        } catch (Throwable ignored) {
-        }
-    }
-
-    /**
-     * The reminder for a release whose page was closed without updating: a centred
-     * card with the version, the release's notes and the same Update action.
-     */
-    private static void showReminder(Context context, Release release, String installed) {
+    /** A card with the version, the release's notes and the button for it. */
+    private static void showAvailable(Context context, Release release) {
         try {
             Dialog existing = availablePrompt.get();
             if (updateInFlight || (existing != null && existing.isShowing())) return;
@@ -648,6 +571,7 @@ public final class UpdateChecker implements Runnable {
             final boolean[] accepted = {false};
             dialog.setOnDismissListener(d -> {
                 if (availablePrompt.get() == dialog) availablePrompt.clear();
+                if (!accepted[0]) Config.setAnnouncedUpdate(release.tag);
             });
 
             FrameLayout frame = Settings.cardFrame(context);
@@ -659,7 +583,8 @@ public final class UpdateChecker implements Runnable {
             card.addView(title);
 
             TextView subtitle = new TextView(context);
-            subtitle.setText("FrostAgram " + release.tag + "  ·  you have " + installed);
+            subtitle.setText("FrostAgram " + release.version + (release.apkUrl != null && release.size > 0 ? ", " + human(release.size) : "")
+                    + ". You have " + installedVersion() + ".");
             Settings.body(subtitle);
             subtitle.setPadding(0, Settings.dp(context, 4), 0, 0);
             card.addView(subtitle);
@@ -702,16 +627,13 @@ public final class UpdateChecker implements Runnable {
             Settings.styleWindow(dialog, 0, Settings.QUESTION_DIM);
             dialog.show();
             availablePrompt = new WeakReference<>(dialog);
-            // Count the next REMINDER_EVERY launches from this one.
-            Config.setLaunchesSinceUpdateReminder(0);
         } catch (Throwable ignored) {
         }
     }
 
-    /** The Update action of the page and of the reminder card. */
+    /** Its Update button. */
     private static void proceed(Context context, Release release, Dialog dialog, boolean[] accepted) {
         if (release.apkUrl == null) {
-            accepted[0] = true;
             dialog.dismiss();
             openReleasePage(context);
             return;
@@ -731,14 +653,6 @@ public final class UpdateChecker implements Runnable {
         Updater.start(context, release);
     }
 
-    /** From now on this release is announced by the reminder card. */
-    private static void dismissedWithoutUpdating(Release release) {
-        if (!release.tag.equals(Config.getDismissedUpdate())) {
-            Config.setDismissedUpdate(release.tag);
-            Config.setLaunchesSinceUpdateReminder(0);
-        }
-    }
-
     private static LinearLayout.LayoutParams marginParams(Context context, int width, int height, int topDp) {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(width, height);
         lp.setMargins(0, Settings.dp(context, topDp), 0, 0);
@@ -748,9 +662,11 @@ public final class UpdateChecker implements Runnable {
     /**
      * Render the release's Markdown as a small stack of text views: headings in
      * the surface colour, everything else in the muted one, bullets normalised.
-     * Deliberately shallow — this is a changelog, not a document viewer.
+     * Deliberately shallow — this is a changelog, not a document viewer. Where it lists
+     * what changed, the rest is for the page: how to download and install the app.
      */
     static void renderNotes(Context context, LinearLayout parent, String markdown) {
+        boolean isList = ("\n" + markdown).contains("\n- ");
         for (String rawLine : markdown.split("\n")) {
             String line = rawLine.trim();
             if (line.isEmpty()) continue;
@@ -759,6 +675,7 @@ public final class UpdateChecker implements Runnable {
             if (line.startsWith("```")) continue;
 
             boolean heading = line.startsWith("#");
+            if (isList && !heading && !line.startsWith("- ")) continue;
             while (line.startsWith("#")) line = line.substring(1);
             line = line.trim();
             if (line.startsWith("- ") || line.startsWith("* ")) {
@@ -891,7 +808,7 @@ public final class UpdateChecker implements Runnable {
             try {
                 Settings.Page page = Settings.newPage(context);
                 Settings.addPageTitle(page, "Updating FrostAgram",
-                        "FrostAgram " + release.tag);
+                        "FrostAgram " + release.version);
 
                 LinearLayout block = new LinearLayout(context);
                 block.setOrientation(LinearLayout.VERTICAL);
@@ -922,7 +839,7 @@ public final class UpdateChecker implements Runnable {
                 block.addView(detail);
 
                 TextView hint = new TextView(context);
-                hint.setText("You can leave this page — the download carries on in a notification.");
+                hint.setText("You can leave this page, but stay in the app.");
                 Settings.body(hint);
                 page.content.addView(hint, marginParams(context,
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 20));
@@ -1057,36 +974,69 @@ public final class UpdateChecker implements Runnable {
 
         // --- download ---
 
+        /** How often it tries again without getting any further, and how long it waits before that. */
+        private static final int TRIES = 6;
+        private static final long PAUSE_MS = 2500L;
+
         private void download() {
             File dest = null;
-            HttpURLConnection connection = null;
             try {
-                File dir = app.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
-                if (dir == null) throw new IllegalStateException("no download dir");
-                dest = new File(dir, UPDATE_FILE_NAME);
+                dest = downloadIn(app);
                 if (dest.exists() && !dest.delete()) {
                     throw new IllegalStateException("could not clear previous download");
                 }
+                setStatus("Downloading update…");
+                // No connection outlasts a change of network, or an app that Android puts to sleep.
+                for (int failed = 0; !cancelled; ) {
+                    long before = dest.length();
+                    try {
+                        downloadRest(dest);
+                        break;
+                    } catch (IOException e) {
+                        failed = dest.length() > before ? 1 : failed + 1;
+                        if (failed >= TRIES) throw e;
+                        Thread.sleep(PAUSE_MS);
+                    }
+                }
+                if (cancelled) {
+                    dest.delete();
+                    finish();
+                    ui.post(() -> Toast.makeText(app, "Update cancelled", Toast.LENGTH_SHORT).show());
+                    return;
+                }
+            } catch (Throwable t) {
+                if (dest != null) dest.delete();
+                fail("Update download failed.");
+                return;
+            }
+            setStatus("Preparing installation…");
+            stage(dest);
+        }
 
-                connection = (HttpURLConnection) new URL(release.apkUrl).openConnection();
+        /** What the file does not have yet, which is all of it at first. */
+        private void downloadRest(File dest) throws IOException {
+            long done = dest.length();
+            HttpURLConnection connection = (HttpURLConnection) new URL(release.apkUrl).openConnection();
+            try {
                 connection.setRequestProperty("User-Agent", USER_AGENT);
+                // As it is, or the part asked for would be one of something packed.
+                connection.setRequestProperty("Accept-Encoding", "identity");
+                if (done > 0) connection.setRequestProperty("Range", "bytes=" + done + "-");
                 connection.setInstanceFollowRedirects(true);
                 connection.setConnectTimeout(15000);
                 connection.setReadTimeout(30000);
-                connection.connect();
+                int code = connection.getResponseCode();
+                if (code != HttpURLConnection.HTTP_OK && code != HttpURLConnection.HTTP_PARTIAL) throw new IOException("HTTP " + code);
+                if (code == HttpURLConnection.HTTP_OK) done = 0;
 
-                long total = connection.getContentLengthLong();
-                if (total <= 0) total = release.size;
-                setStatus("Downloading update…");
-
-                long done = 0;
-                long lastPost = 0;
+                long rest = connection.getContentLengthLong();
+                long total = rest > 0 ? done + rest : release.size;
+                long lastPost = done;
                 byte[] buffer = new byte[131072];
                 try (InputStream in = connection.getInputStream();
-                     OutputStream out = new FileOutputStream(dest)) {
+                     OutputStream out = new FileOutputStream(dest, done > 0)) {
                     int n;
-                    while ((n = in.read(buffer)) > 0) {
-                        if (cancelled) break;
+                    while (!cancelled && (n = in.read(buffer)) > 0) {
                         out.write(buffer, 0, n);
                         done += n;
                         // Repainting on every 128 KB chunk would post hundreds of
@@ -1097,26 +1047,11 @@ public final class UpdateChecker implements Runnable {
                         }
                     }
                 }
-
-                if (cancelled) {
-                    dest.delete();
-                    finish();
-                    ui.post(() -> Toast.makeText(app, "Update cancelled", Toast.LENGTH_SHORT).show());
-                    return;
-                }
-                setProgress(done, total > 0 ? total : done);
-
-                if (total > 0 && done < total) {
-                    throw new IllegalStateException("truncated download");
-                }
-
-                setStatus("Preparing installation…");
-                stage(dest);
-            } catch (Throwable t) {
-                if (dest != null) dest.delete();
-                fail("Update download failed.");
+                if (cancelled) return;
+                if (total > 0 && done < total) throw new IOException("ended early");
+                setProgress(done, done);
             } finally {
-                if (connection != null) connection.disconnect();
+                connection.disconnect();
             }
         }
 
@@ -1199,15 +1134,15 @@ public final class UpdateChecker implements Runnable {
             } catch (Throwable ignored) {
             }
         }
+    }
 
-        private static String human(long bytes) {
-            if (bytes < 1024) return bytes + " B";
-            double value = bytes / 1024.0;
-            if (value < 1024) return String.format(Locale.US, "%.0f KB", value);
-            value /= 1024.0;
-            if (value < 1024) return String.format(Locale.US, "%.1f MB", value);
-            return String.format(Locale.US, "%.2f GB", value / 1024.0);
-        }
+    private static String human(long bytes) {
+        if (bytes < 1024) return bytes + " B";
+        double value = bytes / 1024.0;
+        if (value < 1024) return String.format(Locale.US, "%.0f KB", value);
+        value /= 1024.0;
+        if (value < 1024) return String.format(Locale.US, "%.1f MB", value);
+        return String.format(Locale.US, "%.2f GB", value / 1024.0);
     }
 
     /**
@@ -1231,10 +1166,13 @@ public final class UpdateChecker implements Runnable {
                     Intent confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT);
                     if (confirm == null) return;
                     confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                    try {
-                        c.startActivity(confirm);
-                        promptShown = true;
-                    } catch (Throwable ignored) {
+                    promptShown = true;
+                    // Android shows nothing of an app that is not on the screen, and does not say so.
+                    if (foregroundActivity.get() == null) {
+                        installPrompt = confirm;
+                        notifyReady(app, confirm);
+                    } else {
+                        ask(app, confirm);
                     }
                     return;
                 }
@@ -1244,6 +1182,7 @@ public final class UpdateChecker implements Runnable {
                 } catch (Throwable ignored) {
                 }
                 updateInFlight = false;
+                forgetPrompt(app);
                 apk.delete();
                 if (statusCode == PackageInstaller.STATUS_SUCCESS) return;
                 // A cancelled install is a choice, not an error worth a stack of
@@ -1261,6 +1200,38 @@ public final class UpdateChecker implements Runnable {
             app.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED);
         } else {
             app.registerReceiver(receiver, filter);
+        }
+    }
+
+    private static void ask(Context context, Intent confirm) {
+        try {
+            context.startActivity(confirm);
+        } catch (Throwable t) {
+            Log.w("FrostUpdate", "Android does not ask", t);
+        }
+    }
+
+    /** Android's question, as a notification: a tap on one may open it from anywhere. */
+    private static void notifyReady(Context app, Intent confirm) {
+        try {
+            NotificationManager manager = app.getSystemService(NotificationManager.class);
+            manager.createNotificationChannel(new NotificationChannel(READY_CHANNEL, "FrostAgram updates to install",
+                    NotificationManager.IMPORTANCE_DEFAULT));
+            PendingIntent open = PendingIntent.getActivity(app, 0, confirm, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            manager.notify(READY_ID, new Notification.Builder(app, READY_CHANNEL)
+                    .setContentTitle("The update is ready").setContentText("Tap to install it.")
+                    .setSmallIcon(android.R.drawable.stat_sys_download_done).setContentIntent(open).setAutoCancel(true).build());
+        } catch (Throwable ignored) {
+            // Then the app asks as soon as it is open again.
+        }
+    }
+
+    private static void forgetPrompt(Context app) {
+        installPrompt = null;
+        try {
+            app.getSystemService(NotificationManager.class).cancel(READY_ID);
+        } catch (Throwable ignored) {
+            // it goes with a tap
         }
     }
 

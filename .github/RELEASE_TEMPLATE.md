@@ -1,34 +1,9 @@
-# FrostAgram <version>
+**[Download FrostAgram.apk](https://github.com/BlackFrost8/FrostAgram/releases/latest/download/FrostAgram.apk)**, open it on your phone and tap *Install*. If you already have FrostAgram, you stay logged in.
 
-## Download
-
-- Classic APK: <link>
-- Clone APK: <link>
-
-## Supported Instagram version
-
-`<instagram-version>`
-
-## SHA256
-
-```txt
-classic: <sha256>
-clone: <sha256>
-```
-
-## What changed
-
+**New**
 - <change>
 - <change>
 
-## Known issues
+Based on Instagram <version>.
 
-- <issue or "None known">
-
-## Installation notes
-
-The classic APK replaces Instagram.
-
-The clone APK can be installed alongside the official Instagram app.
-
-You can also build FrostAgram yourself from source.
+SHA-256: `<sha256 of FrostAgram.apk>`

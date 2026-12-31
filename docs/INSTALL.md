@@ -12,7 +12,9 @@ instead, [build it yourself](BUILD_FROM_SOURCE.md) without `--clone` and uninsta
 
 ## Updating
 
-Download the newest APK and install it over the old one. You stay logged in and keep your settings.
+FrostAgram tells you when there is a new version. Tap *Update*, and *Update* again when Android asks.
+You can also download the newest APK and install it over the old one. Either way you stay logged in and
+keep your settings.
 
 ## If something goes wrong
 

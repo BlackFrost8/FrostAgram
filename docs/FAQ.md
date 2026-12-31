@@ -66,7 +66,19 @@ save the rest for later. Instagram restarts each time.
 ## Can I change the colors?
 
 Yes, under *Theme*. *Advanced* on the same page has single parts, like the lantern or the links. You need
-Android 11 or newer, and the app icon stays cyan.
+Android 11 or newer.
+
+## Does the app icon change too?
+
+Yes, once you leave the app. A color you mixed yourself gets the closest of the twelve icons. If you'd
+rather have the normal Instagram icon, turn on *Theme > Instagram icon*.
+
+On some phones the icon leaves the home screen when it changes. You'll find it in the app list.
+
+## How do I get new versions?
+
+FrostAgram tells you when there is one and can install it. Version 1.0 can't do that yet, so
+[download the APK](https://github.com/BlackFrost8/FrostAgram/releases/latest/download/FrostAgram.apk) once more.
 
 ## Can I change the cellar?
 
