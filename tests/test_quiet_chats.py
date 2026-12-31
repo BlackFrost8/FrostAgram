@@ -389,7 +389,7 @@ public class Harness {
         Config.putString("stories_nothing_more", "");
     }
 
-    /** Looking at the people left out for a while, and what the note beside the tray counts. */
+    /** Looking at the people left out, and what the eye at the top counts. */
     static void peek() {
         Reel own = new Reel("9"), anna = new Reel("1"), ben = new Reel("2"), highlight = new Reel("highlight:5");
         anna.watched = ben.watched = true;
@@ -399,6 +399,7 @@ public class Harness {
         Config.putBoolean("watched", true);
         List<?> kept = tray(own, anna, ben, highlight);
         expect("two left out", kept, own, highlight);
+        check("your own entry comes first", QuietStories.isOwnFirst());
         check("counted, the highlight too", QuietStories.hiddenCount() == 2 && QuietStories.othersCount() == 1);
         QuietStories.onTray(kept, "9");
         check("the shortened list coming by again changes nothing", QuietStories.hiddenCount() == 2);
@@ -408,46 +409,48 @@ public class Harness {
         int updates = MessagesPage.updates;
         QuietStories.setPeeking(true);
         check("a peek refreshes the tray", QuietStories.isPeeking() && tray.refreshed == before + 1);
-        check("and the page, for the button that ends it", MessagesPage.updates == updates + 1);
+        check("and the page, for the eye", MessagesPage.updates == updates + 1);
         expect("everyone is there", tray(own, anna, ben, highlight), own, anna, ben, highlight);
         check("still counted", QuietStories.hiddenCount() == 2 && QuietStories.othersCount() == 1);
         android.os.Handler.release();
-        check("it ends by itself", !QuietStories.isPeeking() && tray.refreshed == before + 2);
-        expect("left out again", tray(own, anna, ben, highlight), own, highlight);
+        android.os.SystemClock.now += 60 * 60_000L;
+        check("it stays until it is ended", QuietStories.isPeeking() && tray.refreshed == before + 1);
+        expect("everyone is still there", tray(own, anna, ben, highlight), own, anna, ben, highlight);
 
         android.os.Handler.hold = true;
-        QuietStories.setPeeking(true);
-        android.os.SystemClock.now += 5 * 60_000L;
-        check("it ends without the timer too", !QuietStories.isPeeking());
-        android.os.Handler.release();
-        android.os.Handler.hold = true;
-        QuietStories.setPeeking(true);
         before = tray.refreshed;
         QuietStories.setPeeking(false);
         check("ended by hand", !QuietStories.isPeeking() && tray.refreshed == before + 1);
         expect("left out at once", tray(own, anna, ben, highlight), own, highlight);
         android.os.Handler.release();
 
-        // Someone chosen to be quiet is not even in a peek, unless with a new story.
+        // Someone chosen to be quiet is hidden and peeked at like anybody else.
         QuietChats.setQuiet(new QuietChats.Chat("u:1", "Anna", ""), true);
         kept = tray(own, anna, ben, highlight);
         expect("quiet and watched: left out", kept, own, highlight);
-        check("and not counted", QuietStories.hiddenCount() == 1);
+        check("and counted", QuietStories.hiddenCount() == 2);
         android.os.Handler.hold = true;
         QuietStories.setPeeking(true);
         kept = tray(own, anna, ben, highlight);
-        expect("a peek shows the others only", kept, own, ben, highlight);
-        expect("the peek's own list coming by again", QuietStories.onTray(kept, "9"), own, ben, highlight);
-        check("counted as before", QuietStories.hiddenCount() == 1 && QuietStories.othersCount() == 1);
-        expect("several quiet entries", tray(anna, own, anna, ben, anna), own, ben);
+        expect("a peek shows them too", kept, own, anna, ben, highlight);
+        expect("the peek's own list coming by again", QuietStories.onTray(kept, "9"), own, anna, ben, highlight);
+        check("counted as before", QuietStories.hiddenCount() == 2 && QuietStories.othersCount() == 1);
+        ben.muted = true;
+        expect("someone muted is still not there", tray(ben, own, anna, ben, highlight, ben), own, anna, highlight);
+        check("nor counted", QuietStories.hiddenCount() == 1);
+        ben.muted = false;
         anna.watched = false;
         expect("their new story shows", tray(own, anna, ben), own, anna, ben);
         anna.muted = true;
         expect("a muted one is no news", tray(own, anna, ben), own, ben);
         anna.muted = false; anna.watched = true;
         QuietStories.setPeeking(false);
-        tray(own, anna);
+        expect("left out again", tray(own, anna), own);
+        check("one to peek at", QuietStories.hiddenCount() == 1 && QuietStories.othersCount() == 0);
+        anna.muted = true;
+        expect("muted", tray(own, anna), own);
         check("nobody to peek at", QuietStories.hiddenCount() == 0 && QuietStories.othersCount() == 0);
+        anna.muted = false;
         QuietChats.setQuiet(QuietChats.quietChats().get(0), false);
         // "Quiet everyone" chose nobody: whom it leaves out can be peeked at.
         Config.putBoolean("watched", false);

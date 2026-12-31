@@ -157,15 +157,18 @@ ids stays as Instagram made it.
   room, the larger it is, up to two shelves, a second barrel and a stone floor. A jar per
   chat, up to eighteen. What stands still is painted once into a bitmap; the lights, the lantern and the
   mist are added with every third frame of the frost, or on their own twenty times a second without
-  it, or not at all when animations are turned off. It has no words. A tap opens the *Today* panel, and
-  every other touch is passed on to the list under the drawing, so that can be pulled to refresh. While everyone is quiet, Instagram's round "+" for older chats after the last
+  it, or not at all when animations are turned off or another page is on the screen. It has no words. A tap opens the *Today* panel, and
+  every other touch is passed on to the list under the drawing, so that can be pulled to refresh. When it gets another size or
+  other contents, `CellarFade` draws the old and the new one for a moment, both in a frame that goes from the one's place
+  to the other's. While everyone is quiet, Instagram's round "+" for older chats after the last
   row is transparent. *Cellar scene* (`quiet_cellar`) turns the drawing off, and so does turning off
   Cold Cellar (`Config.isCellarShown`). `CellarArt` then paints nothing but the stickers, evenly lit and in the same
   places; one that is in a barrel stays where that would be. Only a tap on a sticker opens *Today* then.
 - **Stickers** (`Stickers.java`, `CellarSettings.java`). `StickerPicker` is a small activity of FrostAgram's
   own, declared by `StickerPickerPatch.kt`, that opens the gallery (or the photo picker, where there is none) or Android's file picker, and gets only
   what was picked. It asks for no permission. Pictures inside other apps' private folders cannot be reached by any app.
-  `StickerFilter` takes a plain background out from the edges inwards and keeps how light and how solid each
+  `StickerFilter` takes a plain background out from the edges inwards, gives the outermost points the tone of what is farther
+  in (they are mixed with what was behind them), and keeps how light and how solid each
   point is, not its colour. It spreads the tones out, brings up small differences next to each other, so that a
   black cloak still has its folds, and moves the whole towards the darkness of the cellar. A very dark picture that is
   black along a whole side was cut from a black background: what is left of that fades out. `CellarArt` puts the
@@ -176,7 +179,9 @@ ids stays as Instagram made it.
   `cellar_stickers`. With stickers in it, the
   cellar also shows while nobody is quiet, if there is room. *Soft edge* (`StickerBrush.java`) is a page with a
   brush. What it takes away is a third file, `.gone`, for the whole of the unfiltered copy, so that it stays in place when the
-  sticker is cropped anew; the filtered one has it taken out already. *All edges* (`StickerFilter.edges`) fades a shape by
+  sticker is cropped anew; the filtered one has it taken out already. Wherever the brush was, the outline itself goes three
+  times as fast (`Stickers.Brushed.cut`): at half strength it would still be there as a line. The lantern's light only
+  catches on edges that are sharp (`StickerFilter.sharp`). *All edges* (`StickerFilter.edges`) fades a shape by
   how far each point is from its outline, and thin parts from their own middle, so that they do not vanish.
 - **Jars and barrels** (`Cellar.java`, `Thing.java`, drawn by `Wares.java`). At first they are arranged by `CellarArt`: a jar
   per quiet chat and one or two barrels. The first change on *Jars and barrels* turns each into a thing of its own
@@ -184,6 +189,14 @@ ids stays as Instagram made it.
   comes down on the shelf, barrel or ground under it. In a low cellar, which has one shelf, those without room are left out.
   With nothing but stickers in it the cellar has no shelves. `cellar_dark` takes its lantern away: stone and stickers then have
   the same dim light everywhere, and only the jars glow.
+- **Movement** (`PhoneMotion.java`, `Sway.java`, `Liquid.java`). While a cellar is being drawn, the accelerometer and the
+  gyroscope are read fifty times a second; a second after its last frame they are let go of. Neither needs a permission, and nothing of
+  it is kept. `Sway` has a few things that swing: gravity, pushes and turns pull them somewhere, and they go past that
+  before they rest. The lantern is turned by one of them. Jars are painted without their contents then, and `Liquid`
+  fills them in every frame, level with the ground and always as much of it, cut to what a mask says can be seen of the
+  jar. As long as something swings every frame is drawn, afterwards it is as before. Held on its side, as in bed, everything hangs
+  straight again. *Messages → Movement* turns it off (`cellar_motion`) or sets its strength (`cellar_motion_strength`, 0 to 19,
+  9 for as it would be). A stronger one makes pushes count for more, but never tilts a surface past level.
 - **Layers** (`Cellar.order`, `LayerSettings.java`). Stickers, jars and barrels are one list from the back to the front, and
   `CellarArt` paints it in that order. A barrel takes out what is behind it, glass some of that. *Forward* and
   *Backward* go past the next thing that touches the chosen one. While something is dragged, what is behind and what is in
@@ -192,13 +205,18 @@ ids stays as Instagram made it.
   turns with it. The barrel is painted in two parts with its contents between them, cut off at the front of the rim.
   `CellarArt.move` puts it in when its foot is dragged into the mouth, makes it smaller if it is too wide for that, and has at
   least a third of it stick out. It comes out, as big as before, once it is lifted off or pulled past a side or the bottom.
-- **The eye** (`ShowStoriesButton.java`). In Cold Cellar mode only, and only while somebody is left out. It lies over the story tray
-  and follows its last picture; the tray's list stays Instagram's. `QuietStories` counts whom it
-  leaves out, and lets them through for five minutes after a tap, or until a tap on the other eye
-  (`HideStoriesButton.java`), which has room under the stories for that time, or sits between
-  "Messages" and "Requests" when those show. People
-  muted in Instagram or chosen in *Quiet chats* are neither counted nor let through; those only
-  left out because their story was watched are.
+- **The stories row's balance** (`StoriesTrayRow.Host.balance`). While the tray holds nobody but you, your own story is moved
+  to the middle of the row; with somebody else's story, or while the hidden ones are shown, it is where Instagram has it.
+  Only a translation of the tray's frame, worked out before every frame and undone when the tray leaves the row. The words
+  under your own picture are out of sight.
+- **The top** (`InboxTop.java`). In Cold Cellar mode the button for a new message is on the left: Instagram's whole group of end
+  buttons is moved there, as it is, unless something is there already. The eye lies in its place, on the page.
+  A tap has `QuietStories` let those through whom it leaves out, the next one ends that. With nobody left out it is
+  faint. Your name loses its arrow, and still opens the list of accounts. That, and the colours of the name, the buttons and the + on
+  your story, are seen to before every frame, since Instagram
+  sets its bar up again whenever it likes. Without Cold Cellar, or with *Hidden stories* off, everything stays in its place. People
+  muted in Instagram are neither counted nor let through; everybody left out because their story
+  was watched is, also those chosen in *Quiet chats*.
 
 - **The line under the stories.** `StoriesTrayRow.Host` draws it, fading out at both ends.
 - **What Instagram puts above the chats** (`InboxHeader.java`, `InboxHeaderPatch.kt`). The search bar
@@ -233,6 +251,10 @@ governs what moves.
   it through the chats of the inbox and has it leave the page's colour out; the view such a screen is
   in is a tile. Circles are drawn past that function, so the greys of those are changed where Compose draws them, as
   for the tails of the notes' bubbles. The light theme is not touched.
+- **Notes' bubbles** keep their grey for the background, the tail and the dots in one register. The patch finds the function by the
+  `NoteCustomTheme` it takes and passes that grey through `Frost.noteColor`; the older bubble, a view, through
+  `Glass.bubble`. Both give `Tint.bubble`, which is remembered so that it is not taken for another grey and changed again. A note
+  whose author gave it a look takes another way and keeps it.
 - **Windows over a page** are Instagram's sheets, dialogs and menus. A sheet comes after `background_dimmer` in the
   same parent, a dialog or menu is a window of its own. Their `#191C1F` becomes the colour of the page
   (`Tint.window`), 80 % solid. A round shape keeps its class, since Instagram changes its corners as it is dragged,
@@ -558,8 +580,11 @@ FrostAgram/
         ├── Preset.java           # All colours at once, to come back to
         ├── Frost.java            # The frost behind every page
         ├── MessagesPage.java     # Extras of the Messages page (card, note, button)
-        ├── StoriesEye.java       # An eye: ShowStoriesButton after the last story, HideStoriesButton under them
+        ├── InboxTop.java         # The top of Messages: the eye for hidden stories, and its colours
+        ├── CellarFade.java       # From one shape of the cellar to the next
         ├── CellarScene.java      # The cellar in place of quiet chats, painted by CellarArt
+        ├── PhoneMotion.java      # How the phone is moved, for Sway: what swings, and Liquid: what is in the jars
+        ├── MotionSettings.java   # The page for that
         ├── Cellar.java           # What is in it, and in front of what
         ├── Item.java             # Anything in it: a Sticker or a Thing
         ├── Thing.java            # A jar, bottle or barrel, drawn by Wares
@@ -579,6 +604,8 @@ FrostAgram/
         ├── HiddenTabSwipeSkipper.java  # Keeps swipes off hidden tabs' pages
         ├── Quoicouview.java      # Cold Cellar mode: inbox row hooks + story launch
         ├── StoriesTrayRow.java   # The inbox row type that holds the stories tray
+        ├── Tutorial.java         # The pages somebody new sees first
+        ├── TutorialStage.java    # The cellar on them
         ├── QuoicouviewIntro.java # One-time card presenting Cold Cellar mode
         ├── DebugBridge.java      # Dev-only ADB bridge over the settings (--debug builds)
         └── UpdateChecker.java    # On-launch GitHub release check (off without a repository)

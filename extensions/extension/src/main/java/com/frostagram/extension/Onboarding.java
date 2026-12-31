@@ -9,7 +9,7 @@ import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
 import android.graphics.Rect;
-import android.graphics.Typeface;
+import android.graphics.RectF;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.os.Handler;
@@ -27,14 +27,15 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 /**
- * One-time coach mark shown the first time the bottom tab bar appears — i.e. the
+ * What somebody new sees first: a few pages about what there is ({@link Tutorial}), and then a
+ * one-time coach mark. Both wait for the bottom tab bar to appear, i.e. for the
  * first launch in which the user is actually signed in to Instagram, since the
  * tab bar does not exist on the login screens.
  *
- * It dims the whole screen behind a scrim, punches a hole around the Home tab
+ * The coach mark dims the whole screen behind a scrim, punches a hole around the Home tab
  * and tells the user to long-press it, because that gesture is the only entry
  * point to the FrostAgram settings and is otherwise undiscoverable (people do
- * not read the README). Long-pressing inside the highlighted circle dismisses
+ * not read the README). Long-pressing inside the ring around it dismisses
  * the overlay and opens the settings straight away, so the lesson ends where it
  * was pointing. A discreet "Skip" escape hatch avoids trapping anyone.
  *
@@ -184,16 +185,21 @@ public final class Onboarding {
             Activity activity = (Activity) context;
             if (activity.isFinishing() || activity.isDestroyed()) return false;
 
+            // The pages come first. The guide follows as soon as the screen is clear again, or
+            // after the restart that something chosen on them needs.
+            if (!Config.isTutorialDone() && Tutorial.show(activity, true, this::again)) {
+                showing = true;
+                return true;
+            }
+
             int[] location = new int[2];
             homeTab.getLocationOnScreen(location);
             float centerX = location[0] + homeTab.getWidth() / 2f;
             float centerY = location[1] + homeTab.getHeight() / 2f;
-            float radius = Math.max(homeTab.getWidth(), homeTab.getHeight()) / 2f
-                    + Settings.dp(context, 14);
 
             Dialog dialog = new Dialog(activity, android.R.style.Theme_Translucent_NoTitleBar);
             dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-            SpotlightView spotlight = new SpotlightView(activity, centerX, centerY, radius);
+            SpotlightView spotlight = new SpotlightView(activity, centerX, centerY, homeTab.getWidth() / 2f, homeTab.getHeight() / 2f);
             spotlight.onLongPressInside = () -> {
                 deliver();
                 dialog.dismiss();
@@ -211,9 +217,7 @@ public final class Onboarding {
             spotlight.onCovered = () -> {
                 if (stopped) return;
                 dialog.dismiss();
-                showing = false;
-                stableChecks = 0;
-                handler.postDelayed(this, POLL_INTERVAL_MS);
+                again();
             };
             dialog.setContentView(spotlight);
             dialog.setCanceledOnTouchOutside(false);
@@ -227,7 +231,7 @@ public final class Onboarding {
                 window.setDimAmount(0f);
                 // The content view only paints its own bounds, which stop at the
                 // system bars — so tint those with the same scrim, or they stay
-                // bright and the screen is not really "all dimmed but the circle".
+                // bright and the screen is not really "all dimmed but the button".
                 window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS
                         | WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION);
                 window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
@@ -238,6 +242,14 @@ public final class Onboarding {
             dialog.show();
             showing = true;
             return true;
+        }
+
+        /** Wait for the next calm moment. */
+        private void again() {
+            if (stopped) return;
+            showing = false;
+            stableChecks = 0;
+            handler.postDelayed(this, POLL_INTERVAL_MS);
         }
 
         private void deliver() {
@@ -337,10 +349,10 @@ public final class Onboarding {
     }
 
     /**
-     * Full-screen scrim with a transparent circular cut-out over the Home tab, a
+     * Full-screen scrim with a transparent cut-out over the Home tab, a
      * pulsing highlight ring, an instruction card above it and a Skip affordance.
      * Consumes every touch so nothing behind it can be tapped; a long-press inside
-     * the circle is the one gesture that goes anywhere.
+     * the ring is the one gesture that goes anywhere.
      */
     private static final class SpotlightView extends FrameLayout {
 
@@ -353,7 +365,9 @@ public final class Onboarding {
 
         private final float screenCenterX;
         private final float screenCenterY;
-        private final float radius;
+        /** Half as wide and as high as the tab. */
+        private final float halfWidth, halfHeight;
+        private final RectF ring = new RectF();
         private final float pulseSpread;
         private final long startedAt = SystemClock.uptimeMillis();
         private final int[] selfLocation = new int[2];
@@ -383,12 +397,13 @@ public final class Onboarding {
         private boolean longPressArmed;
         private boolean longPressFired;
 
-        SpotlightView(Context context, float screenCenterX, float screenCenterY, float radius) {
+        SpotlightView(Context context, float screenCenterX, float screenCenterY, float halfWidth, float halfHeight) {
             super(context);
             this.screenCenterX = screenCenterX;
             this.screenCenterY = screenCenterY;
-            this.radius = radius;
-            this.pulseSpread = Settings.dp(context, 16);
+            this.halfWidth = halfWidth;
+            this.halfHeight = halfHeight;
+            this.pulseSpread = Settings.dp(context, 12);
             this.touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
 
             // PorterDuff.CLEAR needs an offscreen buffer; a software layer is the
@@ -451,7 +466,21 @@ public final class Onboarding {
             return column;
         }
 
-        /** Circle centre in this view's own coordinate space. */
+        /** The ring around the tab, or one this much larger. It stays clear of the edges: a tab may reach up to them. */
+        private RectF ring(float spread) {
+            float centerX = localCenterX(), centerY = localCenterY(), edge = Settings.dp(getContext(), 5);
+            float wide = Math.min(halfWidth, Math.min(centerX, getWidth() - centerX) - edge) + spread;
+            float high = Math.min(halfHeight + Settings.dp(getContext(), 8), getHeight() - centerY - edge) + spread;
+            ring.set(centerX - wide, centerY - high, centerX + wide, centerY + high);
+            return ring;
+        }
+
+        private void drawRing(Canvas canvas, float spread, Paint paint) {
+            RectF at = ring(spread);
+            canvas.drawRoundRect(at, at.height() / 2f, at.height() / 2f, paint);
+        }
+
+        /** The tab's centre in this view's own coordinate space. */
         private float localCenterX() {
             return screenCenterX - selfLocation[0];
         }
@@ -465,7 +494,6 @@ public final class Onboarding {
             getLocationOnScreen(selfLocation);
             int width = right - left;
             float centerX = localCenterX();
-            float centerY = localCenterY();
             int margin = Settings.dp(getContext(), 24);
 
             measureChild(card, MeasureSpec.makeMeasureSpec(width - 2 * margin, MeasureSpec.AT_MOST),
@@ -475,11 +503,11 @@ public final class Onboarding {
             measureChild(skip, MeasureSpec.makeMeasureSpec(width, MeasureSpec.AT_MOST),
                     MeasureSpec.makeMeasureSpec(bottom - top, MeasureSpec.AT_MOST));
 
-            // Arrow sits just above the highlighted circle, pointing at it, and is
+            // Arrow sits just above the ring, pointing at it, and is
             // centred on the Home tab (which is at the left end of the tab bar).
             int arrowLeft = clamp((int) (centerX - arrow.getMeasuredWidth() / 2f),
                     margin, width - margin - arrow.getMeasuredWidth());
-            int arrowBottom = (int) (centerY - radius - pulseSpread - Settings.dp(getContext(), 8));
+            int arrowBottom = (int) (ring(pulseSpread).top - Settings.dp(getContext(), 8));
             arrow.layout(arrowLeft, arrowBottom - arrow.getMeasuredHeight(),
                     arrowLeft + arrow.getMeasuredWidth(), arrowBottom);
 
@@ -505,17 +533,14 @@ public final class Onboarding {
         @Override
         protected void onDraw(Canvas canvas) {
             getLocationOnScreen(selfLocation);
-            float centerX = localCenterX();
-            float centerY = localCenterY();
-
             canvas.drawRect(0, 0, getWidth(), getHeight(), scrimPaint);
-            canvas.drawCircle(centerX, centerY, radius, holePaint);
-            canvas.drawCircle(centerX, centerY, radius, ringPaint);
+            drawRing(canvas, 0f, holePaint);
+            drawRing(canvas, 0f, ringPaint);
 
             // Expanding ring that fades out, to read as "press and hold here".
             float phase = ((SystemClock.uptimeMillis() - startedAt) % PULSE_PERIOD_MS) / (float) PULSE_PERIOD_MS;
             pulsePaint.setAlpha((int) (200 * (1f - phase)));
-            canvas.drawCircle(centerX, centerY, radius + phase * pulseSpread, pulsePaint);
+            drawRing(canvas, phase * pulseSpread, pulsePaint);
             postInvalidateOnAnimation();
         }
 
@@ -543,14 +568,12 @@ public final class Onboarding {
 
         @Override
         public boolean onTouchEvent(MotionEvent event) {
-            float centerX = localCenterX();
-            float centerY = localCenterY();
             switch (event.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     downX = event.getX();
                     downY = event.getY();
                     longPressFired = false;
-                    longPressArmed = distance(downX, downY, centerX, centerY) <= radius;
+                    longPressArmed = ring(0f).contains(downX, downY);
                     if (longPressArmed) {
                         postDelayed(longPressRunnable, ViewConfiguration.getLongPressTimeout());
                     }

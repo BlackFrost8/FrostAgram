@@ -17,7 +17,7 @@ import java.lang.ref.WeakReference;
 /**
  * What FrostAgram adds to the Messages page, over the {@link Frost} every page has: a small
  * card under the chats when they leave room for one, a cellar for those that are quiet
- * ({@link CellarScene}), an eye for the hidden stories, and the
+ * ({@link CellarScene}), an eye for the hidden stories at the top ({@link InboxTop}), and the
  * buttons that hold everyone's notes ({@link NotesButton}) and the quiet chats
  * ({@link QuietChatsButton}).
  *
@@ -43,6 +43,7 @@ final class MessagesPage {
     private static WeakReference<ViewGroup> sList = new WeakReference<>(null);
     private static WeakReference<DayCard> sCard = new WeakReference<>(null);
     private static WeakReference<CellarScene> sCellar = new WeakReference<>(null);
+    private static WeakReference<CellarFade> sFade = new WeakReference<>(null);
     private static boolean sRecolored;
     /** Instagram's round "+" after the last chat, while it is out of sight. */
     private static WeakReference<View> sMore = new WeakReference<>(null);
@@ -116,18 +117,17 @@ final class MessagesPage {
                 sCellar = new WeakReference<>(keep(page, sCellar.get(), false));
                 NotesButton.remove();
                 QuietChatsButton.remove();
-                ShowStoriesButton.remove();
-                HideStoriesButton.remove();
+                InboxTop.remove();
                 StoriesTrayRow.recolor(Quoicouview.storiesRow());
             }
             PageSheet.keepOn(page);
             Context context = page.getContext();
 
-            // The badge on your own story has a ring in the page's colour around it.
+            // The + on your own story, which has a ring in the page's colour around it.
             sFrost = isDark(context);
             int id = Hiders.resolveId(context, "reel_empty_badge");
             View badge = id == 0 ? null : list.findViewById(id);
-            if (badge instanceof ImageView) Glass.cutBadge((ImageView) badge, sFrost);
+            if (badge instanceof ImageView) Glass.badge((ImageView) badge, sFrost);
 
             // Right over the list, in the room its rows leave, and under what floats on the page.
             boolean wantsCard = Config.isDayCardEnabled() && isDark(context);
@@ -147,7 +147,13 @@ final class MessagesPage {
             if (wantsCellar && cellar == null) {
                 cellar = new CellarScene(context);
                 page.addView(cellar, indexOf(page, list) + 1, cellar.placement());
+                keep(page, sFade.get(), false);
+                CellarFade fade = new CellarFade(context, cellar);
+                page.addView(fade, page.indexOfChild(cellar) + 1, CellarFade.placement());
+                cellar.fadeWith(fade);
+                sFade = new WeakReference<>(fade);
             }
+            if (cellar == null && sFade.get() != null) sFade = new WeakReference<>(keep(page, sFade.get(), false));
             if (sCellar.get() != cellar) sCellar = new WeakReference<>(cellar);
             if (cellar != null) cellar.update(resting, built);
             hideMore(list, resting > 0 && QuietChats.isEveryone() && !sSearching);
@@ -157,8 +163,7 @@ final class MessagesPage {
             FrameLayout stories = Quoicouview.storiesRow();
             sStories = new WeakReference<>(stories);
             QuietStories.dropMuted();
-            ShowStoriesButton.update(stories);
-            HideStoriesButton.update(page);
+            InboxTop.update(page);
             sFloor = tabBarTop(page);
             Glass.highlight(Hiders.tabBar(page), isDark(context));
             sNotesTop = NotesButton.place(page, CornerButton.lowestLeft(page, sFloor));
@@ -197,8 +202,9 @@ final class MessagesPage {
             list.setFadingEdgeLength(Settings.dp(page.getContext(), LIST_FADE_DP));
             list.setVerticalFadingEdgeEnabled(fades);
         }
-        ShowStoriesButton.place();
-        HideStoriesButton.place(page, list, sStories.get());
+        InboxTop.place(page, sFrost);
+        View stories = sStories.get();
+        if (stories instanceof StoriesTrayRow.Host) ((StoriesTrayRow.Host) stories).balance();
 
         DayCard card = sCard.get();
         CellarScene cellar = sCellar.get();
@@ -210,7 +216,8 @@ final class MessagesPage {
                 ? sChats >= 0 && list.getChildAt(0).getTop() >= 0 : sChats == 0);
         int gap = Settings.dp(page.getContext(), 8);
         int top = fits ? bottomOf(list, page) + gap : 0;
-        if (card != null) {
+        // One that was only just put there takes no room yet.
+        if (card != null && card.getHeight() > 0) {
             boolean cardFits = fits;
             int bottom = top + card.getHeight() + gap;
             if (fits) {
@@ -221,7 +228,8 @@ final class MessagesPage {
             card.showAt(cardFits, top);
             if (cardFits) top = bottom;
         }
-        if (cellar != null) cellar.showBetween(fits, top, sFloor - gap);
+        boolean calm = !sSearching && (list.getChildCount() == 0 || list.getChildAt(0).getTop() >= 0);
+        if (cellar != null) cellar.showBetween(fits, top, sFloor - gap, calm);
     }
 
     /**
@@ -309,7 +317,7 @@ final class MessagesPage {
     }
 
     /** The black parts only suit Instagram's dark theme. */
-    private static boolean isDark(Context context) {
+    static boolean isDark(Context context) {
         return (context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
                 == Configuration.UI_MODE_NIGHT_YES;
     }

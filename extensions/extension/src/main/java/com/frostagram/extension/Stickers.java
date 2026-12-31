@@ -4,13 +4,18 @@ import android.annotation.TargetApi;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.BitmapShader;
 import android.graphics.Canvas;
+import android.graphics.ColorMatrixColorFilter;
 import android.graphics.ColorSpace;
 import android.graphics.ImageDecoder;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
+import android.graphics.RadialGradient;
 import android.graphics.RectF;
+import android.graphics.Shader;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
@@ -21,6 +26,7 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -39,7 +45,8 @@ import java.util.function.Consumer;
 final class Stickers {
 
     static final int MOST = 12;
-    private static final String KEY = "cellar_stickers", FOLDER = "frostagram_stickers", SOURCE = ".src", GONE = ".gone";
+    private static final String KEY = "cellar_stickers", FOLDER = "frostagram_stickers", SOURCE = ".src", GONE = ".gone",
+            CUT_AGAIN = "stickers_cut_again";
     /** The longer side of a sticker and of the copy it is made from, and the most of a file that is read. */
     private static final int SIDE = 640, SOURCE_SIDE = 1280, GONE_SIDE = 512, MOST_BYTES = 60 << 20;
 
@@ -89,13 +96,19 @@ final class Stickers {
     /** Load the pictures that are missing, and then run this. False if there is nothing to wait for. */
     static boolean load(Context context, Runnable then) {
         List<String> missing = new ArrayList<>();
-        for (Sticker one : all()) if (!PICTURES.containsKey(one.file) && !BROKEN.contains(one.file)) missing.add(one.file);
+        boolean again = !Config.getBlocked(CUT_AGAIN, false);
+        Map<Sticker, float[]> old = new LinkedHashMap<>();
+        for (Sticker one : all()) if (!PICTURES.containsKey(one.file) && !BROKEN.contains(one.file)) {
+            missing.add(one.file);
+            if (again) old.put(one, one.crop);
+        }
         if (missing.isEmpty()) return false;
         WAITING.add(then);
         if (sLoading) return true;
         sLoading = true;
         Context app = context.getApplicationContext();
         new Thread(() -> {
+            for (Map.Entry<Sticker, float[]> one : old.entrySet()) cutAgain(app, one.getKey(), one.getValue());
             List<String> lost = new ArrayList<>();
             for (String file : missing) {
                 Bitmap picture = null;
@@ -110,6 +123,7 @@ final class Stickers {
             }
             new Handler(Looper.getMainLooper()).post(() -> {
                 sLoading = false;
+                if (again) Config.putBoolean(CUT_AGAIN, true);
                 // One whose picture is gone would be asked for again and again.
                 if (all().removeIf(one -> lost.contains(one.file))) Cellar.save();
                 List<Runnable> waiting = new ArrayList<>(WAITING);
@@ -118,6 +132,19 @@ final class Stickers {
             });
         }, "FrostStickers").start();
         return true;
+    }
+
+    /** Those from an earlier version still have a thin line around them. */
+    private static void cutAgain(Context context, Sticker sticker, float[] crop) {
+        try {
+            Bitmap source = BitmapFactory.decodeFile(source(context, sticker).getPath()), gone = BitmapFactory.decodeFile(gone(context, sticker).getPath());
+            Made made = source == null ? null : make(source, crop);
+            if (made == null) return;
+            Bitmap picture = gone == null ? made.picture : without(new Brushed(made, gone.copy(Bitmap.Config.ARGB_8888, true), source, true));
+            write(picture, new File(folder(context), sticker.file));
+        } catch (Throwable t) {
+            Log.w("FrostAgram", "Sticker stays as it was cut", t);
+        }
     }
 
     // --- New ones ---------------------------------------------------------------------------
@@ -248,7 +275,7 @@ final class Stickers {
                 Made next = make(source, crop), was = make(source, before);
                 if (next != null && was != null) {
                     Bitmap gone = BitmapFactory.decodeFile(gone(context, sticker).getPath());
-                    Bitmap picture = gone == null ? next.picture : without(new Brushed(next, gone, source, true));
+                    Bitmap picture = gone == null ? next.picture : without(new Brushed(next, gone.copy(Bitmap.Config.ARGB_8888, true), source, true));
                     bigger = next.part.height() / was.part.height();
                     if (write(picture, file)) made = picture;
                 }
@@ -273,22 +300,124 @@ final class Stickers {
 
     /** A sticker with all of its edge, and what was brushed away of that. */
     static final class Brushed {
+        private static final float ENOUGH = 0.92f;
+        /** How wide the edge itself is, as {@link StickerFilter#edges} has it, and how many times faster that goes. */
+        private static final float EDGE = 0.2f, FASTER = 3f;
         final Bitmap picture;
         /** The part of the copy that it shows. */
         final RectF part;
         /** For all of the copy: black where it is gone. */
         final Bitmap gone;
-        /** How big that is next to the copy. */
-        final float scale;
         /** Whether anything is gone. */
         boolean any;
+        /** How big that is next to the copy: both sides are whole numbers, so not quite the same. */
+        private final float across, down;
+        private final Canvas mask;
+        private final Paint brush = new Paint(Paint.ANTI_ALIAS_FLAG), fill = new Paint(Paint.FILTER_BITMAP_FLAG), out = new Paint(Paint.FILTER_BITMAP_FLAG),
+                fast = new Paint(Paint.FILTER_BITMAP_FLAG), only = new Paint(Paint.FILTER_BITMAP_FLAG), takes = new Paint();
+        /** Black along the edge of the sticker, and less and less farther in. */
+        private final Bitmap edge;
+        private final Matrix place = new Matrix();
 
         private Brushed(Made made, Bitmap gone, Bitmap source, boolean any) {
             picture = made.picture;
             part = made.part;
             this.gone = gone;
-            scale = gone.getWidth() / (float) source.getWidth();
+            across = gone.getWidth() / (float) source.getWidth();
+            down = gone.getHeight() / (float) source.getHeight();
             this.any = any;
+            mask = new Canvas(gone);
+            // All of it in the middle, and less and less towards its rim.
+            int[] colors = new int[9];
+            for (int i = 0; i < colors.length; i++) {
+                float in = 1f - i / (colors.length - 1f);
+                colors[i] = Math.round(255f * in * in * (3f - 2f * in)) << 24;
+            }
+            brush.setShader(new RadialGradient(0f, 0f, 1f, colors, null, Shader.TileMode.CLAMP));
+            // Each stroke takes a part of what the last one left, so a trace would always stay: that little counts as gone.
+            out.setColorFilter(times(1f / ENOUGH));
+            out.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_OUT));
+            fast.setColorFilter(times(FASTER));
+            only.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
+            takes.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_OUT));
+            int width = picture.getWidth(), height = picture.getHeight();
+            int[] pixels = pixels(picture);
+            float[] inside = StickerFilter.edges(pixels, width, height, EDGE);
+            for (int i = 0; i < pixels.length; i++) pixels[i] = Math.round(255f * Math.min(1f, (1f - inside[i]) * 1.1f)) << 24;
+            edge = Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888);
+        }
+
+        private static ColorMatrixColorFilter times(float alpha) {
+            float[] matrix = new float[20];
+            matrix[18] = alpha;
+            return new ColorMatrixColorFilter(matrix);
+        }
+
+        /**
+         * Put the brush down once.
+         *
+         * @param x     where, from the left of the sticker, in the copy's pixels like the next two
+         * @param reach how far it goes
+         * @param much  how much of what is there it takes, or brings back
+         */
+        void stamp(float x, float y, float reach, float much, boolean restores) {
+            brush.setAlpha(Math.max(2, Math.round(255f * much)));
+            brush.setXfermode(restores ? new PorterDuffXfermode(PorterDuff.Mode.DST_OUT) : null);
+            reach = Math.max(reach, 0.75f / Math.min(across, down));
+            mask.save();
+            mask.scale(across, down);
+            mask.translate(part.left + x, part.top + y);
+            mask.scale(reach, reach);
+            mask.drawCircle(0f, 0f, 1f, brush);
+            mask.restore();
+            if (!restores) any = true;
+        }
+
+        /** Take away what does not stay, for each point of the sticker from 0 to 1. */
+        void fade(float[] stays) {
+            int[] pixels = new int[stays.length];
+            for (int i = 0; i < pixels.length; i++) pixels[i] = Math.round(255f * (1f - stays[i])) << 24;
+            int width = picture.getWidth(), height = picture.getHeight();
+            BitmapShader shader = new BitmapShader(Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888), Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+            place.setScale(part.width() / width * across, part.height() / height * down);
+            place.postTranslate(part.left * across, part.top * down);
+            shader.setLocalMatrix(place);
+            fill.setShader(shader);
+            // A little farther than the sticker, or a line would stay where that ends between two points.
+            mask.drawRect(part.left * across - 1.5f, part.top * down - 1.5f, part.right * across + 1.5f, part.bottom * down + 1.5f, fill);
+            any = true;
+        }
+
+        void clear() {
+            gone.eraseColor(0);
+            any = false;
+        }
+
+        /** Go back to what was gone before. */
+        void reset(Bitmap before) {
+            clear();
+            mask.drawBitmap(before, 0f, 0f, null);
+            any = true;
+        }
+
+        /** Take what is gone out of the sticker, which was drawn into this box. */
+        void cut(Canvas canvas, RectF box) {
+            // It goes on past its own last row, or that of the sticker would stay as a thin line.
+            BitmapShader shader = new BitmapShader(gone, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+            place.setScale(1f / across, 1f / down);
+            place.postTranslate(-part.left, -part.top);
+            place.postScale(box.width() / part.width(), box.height() / part.height());
+            place.postTranslate(box.left, box.top);
+            shader.setLocalMatrix(place);
+            out.setShader(shader);
+            fast.setShader(shader);
+            float left = box.left - 1f, top = box.top - 1f, right = box.right + 1f, bottom = box.bottom + 1f;
+            canvas.drawRect(left, top, right, bottom, out);
+            // Half gone, its outline would still be there, half as strong. So that goes first wherever the brush was.
+            canvas.saveLayer(left, top, right, bottom, takes);
+            canvas.drawRect(left, top, right, bottom, fast);
+            canvas.drawBitmap(edge, null, box, only);
+            canvas.restore();
         }
     }
 
@@ -307,7 +436,8 @@ final class Stickers {
                 if (made != null) {
                     float less = Math.min(1f, GONE_SIDE / (float) Math.max(source.getWidth(), source.getHeight()));
                     Bitmap gone = Bitmap.createBitmap(Math.max(1, Math.round(source.getWidth() * less)), Math.max(1, Math.round(source.getHeight() * less)),
-                            Bitmap.Config.ARGB_8888), before = BitmapFactory.decodeFile(gone(context, sticker).getPath());
+                            // Finer than usual: a light brush could not take away the last quarter of anything otherwise.
+                            Bitmap.Config.RGBA_F16), before = BitmapFactory.decodeFile(gone(context, sticker).getPath());
                     if (before != null) new Canvas(gone).drawBitmap(before, 0f, 0f, null);
                     ready = new Brushed(made, gone, source, before != null);
                 }
@@ -340,13 +470,7 @@ final class Stickers {
     /** The sticker without what is gone. It stays as big as it was, or it would move in the cellar. */
     private static Bitmap without(Brushed one) {
         Bitmap made = one.picture.copy(Bitmap.Config.ARGB_8888, true);
-        Canvas canvas = new Canvas(made);
-        canvas.scale(made.getWidth() / one.part.width(), made.getHeight() / one.part.height());
-        canvas.translate(-one.part.left, -one.part.top);
-        canvas.scale(1f / one.scale, 1f / one.scale);
-        Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
-        paint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_OUT));
-        canvas.drawBitmap(one.gone, 0f, 0f, paint);
+        one.cut(new Canvas(made), new RectF(0f, 0f, made.getWidth(), made.getHeight()));
         return made;
     }
 

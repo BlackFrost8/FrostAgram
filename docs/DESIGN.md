@@ -120,7 +120,8 @@ Three levels, and only three:
 
 **On cards, buttons share the row equally.** End-aligned ones overflow on a narrow screen.
 At the foot of the settings there are only words: *About* on the left of the front page and *Done* on the
-right of every page, which says *Restart Instagram* once a change needs it.
+right of every page, which says *Restart Instagram* once a change needs it. On a page about one thing out of several,
+like the colour of one element, *Done* goes back to the others (`Pages.part`).
 
 ### The front page
 
@@ -134,6 +135,11 @@ can be read at a glance. No cards, no list.
 54dp minimum, label and maybe a line under it on the left, control on the right, directly on the page.
 Build them, then call `sealGroup(context, group)`, which puts a line between them that fades at both ends.
 **The whole row is the touch target**, not just the control.
+
+### The tutorial
+
+`Tutorial`: four pages for somebody new, one picture for all of them (`TutorialStage`) and a line or two under it. No more: it shows
+what there is and explains nothing. What is on it works. The big lantern of the first page gives way to the cellar's own.
 
 ### Pages
 
@@ -171,13 +177,23 @@ What FrostAgram adds to Instagram's pages shares them with its own views, so it 
 - **Windows.** Everything that opens over a page has the page's colour and no line around it. FrostAgram's cards
   (`Glass.panel`) are 72 % solid over a 60 % scrim (76 % behind a question), Instagram's sheets 80 %, since they lie over photos and
   captions. Nothing with an icon of its own may shine through one: the corner buttons fade while a card is open.
-- **Hidden stories.** Only an eye, 26dp: level with the pictures after the last story to show them, in the middle under the
-  stories to hide them again. No words, no shape behind it, and no eye while nothing is hidden. Screen readers get its name.
+- **Notes.** Written on smoke, `#1A1C1C`: a hint of the theme and no more, so that it goes with any colour and any picture
+  under it. Solid, since the tail overlaps the bubble.
+- **No discs.** An icon or a letter where a picture would be has `LAMP` light behind it, 30 % in the middle and gone at 24dp,
+  as in the arches of the settings.
+- **An empty stories row.** Your own story stands in the middle, in line with your name, the arch and its lantern, with no words
+  under it. As soon as there is a story to watch it slides to the left in 340 ms, and the row reads from the left as usual.
+- **The top.** New message on the left, your name in the middle without an arrow, the eye for the hidden stories on the right, 26dp, all in
+  `PRIMARY`. No words and no shape behind it. It is at 35 % while nothing is hidden. Screen readers get its name.
+- **A cellar that changes.** It never jumps to another shape: the old one is stretched to the new one and fades into it, in
+  640 ms. Gone altogether, it fades in 260 ms.
 - **Glass.** The day card is the same, without a scrim. Two lines at most. Instagram's search
   bar is `#1C3036` at 55 %.
 - **Cellar.** No outlines: stone, wood and glass are pale, see-through shapes with uneven edges that
   show by the light they catch, and fade towards the ground. `PRIMARY` is only light: the lantern's,
   and what glows in the jars. The lantern sways by two degrees, the jars breathe at their own pace.
+  Moved with the phone, the lantern hangs up to 42 degrees to a side and needs a few seconds to rest; liquid is quicker, has a thin
+  pale surface, and no two jars next to each other are in step.
   No names, no faces. Only the button under it takes taps.
 - **Stickers.** Things standing in the cellar: one colour, solid, with all the texture of the picture. They stand
   behind the mist, in the layer they were given, and never glow. The lantern lights them, more on the side that faces it and

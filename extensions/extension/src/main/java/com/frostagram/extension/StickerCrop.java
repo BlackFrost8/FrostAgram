@@ -29,6 +29,7 @@ final class StickerCrop extends View {
 
     static void open(Settings.Pages pages, Sticker one) {
         pages.open("Crop", 1, () -> CellarSettings.openStickers(pages, -1, one), (context, column) -> {
+            pages.part();
             StickerCrop view = new StickerCrop(context, one.crop);
             column.addView(view, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Settings.dp(context, HEIGHT_DP)));
             Button use = Settings.makeButton(context, "Crop", Settings.PRIMARY, Settings.ON_PRIMARY, true);

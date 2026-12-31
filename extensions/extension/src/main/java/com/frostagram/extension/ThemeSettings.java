@@ -40,6 +40,7 @@ import java.util.Locale;
 final class ThemeSettings {
 
     private static final int PER_ROW = 6, HUES = 360, SHADES = 200, PARTS = 100;
+    private static final double DIM = 0.08;
 
     /** What the colour is for. */
     interface Subject {
@@ -91,9 +92,9 @@ final class ThemeSettings {
         @Override public boolean hasGreys() { return false; }
     }
 
-    private static final String[] NAMES = {"Cyan", "Blue", "Violet", "Orchid", "Pink", "Red",
+    static final String[] NAMES = {"Cyan", "Blue", "Violet", "Orchid", "Pink", "Red",
             "Orange", "Amber", "Lime", "Green", "Mint", "White"};
-    private static final int[] COLORS = {Shade.CYAN, 0xFF5B9BFF, 0xFFA082FF, 0xFFDC7BFF, 0xFFFF7AB8, 0xFFFF5F5F,
+    static final int[] COLORS = {Shade.CYAN, 0xFF5B9BFF, 0xFFA082FF, 0xFFDC7BFF, 0xFFFF7AB8, 0xFFFF5F5F,
             0xFFFF9447, 0xFFFFCB45, 0xFFB9F13C, 0xFF45E37B, 0xFF8FF5D0, 0xFFFFFFFF};
 
     private final Context context;
@@ -242,8 +243,10 @@ final class ThemeSettings {
         for (int i = 0; i < COLORS.length; i += PER_ROW) {
             LinearLayout row = new LinearLayout(context);
             for (int j = i; j < i + PER_ROW; j++) {
-                Spot spot = new Spot(context, subject.fit(COLORS[j]));
-                spot.setContentDescription(NAMES[j]);
+                // Next to white, for what may be black.
+                boolean black = j == COLORS.length - 2 && subject.least() == 0 && subject.most() == 1;
+                Spot spot = new Spot(context, black ? 0xFF000000 : subject.fit(COLORS[j]));
+                spot.setContentDescription(black ? "Black" : NAMES[j]);
                 spot.setOnClickListener(v -> {
                     choose(spot.color, true, true);
                     Tint.save();
@@ -265,6 +268,7 @@ final class ThemeSettings {
         } else {
             shades = slider(column, "Shade", SHADES);
         }
+        hue = Shade.hue(Tint.color());
         follow(true);
     }
 
@@ -289,11 +293,11 @@ final class ThemeSettings {
         int color = subject.color();
         following = true;
         if (moveSliders) {
-            // White has no hue of its own: the slider stays where it was.
+            // White has no hue of its own, and black no strength either: the sliders stay where they were.
             if (Shade.strength(color) > 0f) hue = Shade.hue(color);
             shade = Shade.shade(color, subject.least(), subject.most());
             if (parts != null) {
-                part = Shade.part(color);
+                if ((color & 0xFFFFFF) != 0) part = Shade.part(color);
                 parts.setProgress(Math.round(part * PARTS));
             }
             hues.setProgress(Math.round(hue));
@@ -307,14 +311,18 @@ final class ThemeSettings {
         for (Spot spot : spots) spot.follow(color);
         int[] all = new int[13], deep = new int[9];
         double least = subject.least(), most = subject.most();
-        for (int i = 0; i < all.length; i++) all[i] = Shade.at(i * 30 % 360, part, shade, least, most);
+        // Hues darker than this could not be told from the page or from each other: they are shown lighter.
+        boolean dim = Shade.luminance(color) < DIM;
+        float shown = dim ? 0f : shade;
+        double low = dim ? DIM : least, high = dim ? 1 : most;
+        for (int i = 0; i < all.length; i++) all[i] = Shade.at(i * 30 % 360, part, shown, low, high);
         for (int i = 0; i < deep.length; i++) deep[i] = Shade.at(hue, part, i / (deep.length - 1f), least, most);
         ((Track) hues.getProgressDrawable()).show(all);
         ((Track) shades.getProgressDrawable()).show(deep);
         ((Knob) hues.getThumb()).show(color);
         ((Knob) shades.getThumb()).show(color);
         if (parts != null) {
-            ((Track) parts.getProgressDrawable()).show(new int[]{Shade.at(hue, 0f, shade, least, most), Shade.at(hue, 1f, shade, least, most)});
+            ((Track) parts.getProgressDrawable()).show(new int[]{Shade.at(hue, 0f, shown, low, high), Shade.at(hue, 1f, shown, low, high)});
             ((Knob) parts.getThumb()).show(color);
         }
         subject.repaint();
@@ -551,6 +559,13 @@ final class ThemeSettings {
             canvas.drawCircle(x, y, radius, paint);
             paint.setColor(color);
             canvas.drawCircle(x, y, radius - 4f * density, paint);
+            if (Shade.luminance(color) >= 0.03) return;
+            // Or it could not be told from the page.
+            paint.setColor(Settings.OUTLINE);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(1.5f * density);
+            canvas.drawCircle(x, y, radius - 4f * density, paint);
+            paint.setStyle(Paint.Style.FILL);
         }
 
         @Override public int getIntrinsicWidth() { return Math.round(SIZE_DP * density); }

@@ -3,10 +3,7 @@ package com.frostagram.extension;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
-import android.graphics.Matrix;
 import android.graphics.Paint;
-import android.graphics.PorterDuff;
-import android.graphics.PorterDuffXfermode;
 import android.graphics.RadialGradient;
 import android.graphics.RectF;
 import android.graphics.Shader;
@@ -37,21 +34,19 @@ final class StickerBrush extends View {
     private static int sSize = 38, sStrength = 55;
 
     private final Sticker sticker;
-    private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG), out = new Paint(Paint.FILTER_BITMAP_FLAG),
-            brush = new Paint(Paint.ANTI_ALIAS_FLAG), behind = new Paint(), ring = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Matrix place = new Matrix();
+    private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG), behind = new Paint(), ring = new Paint(Paint.ANTI_ALIAS_FLAG);
     /** Where the sticker is. */
     private final RectF box = new RectF();
     private final Deque<Bitmap> before = new ArrayDeque<>();
     private final Runnable keep = this::keep;
     private Stickers.Brushed brushed;
-    private Canvas mask;
     private boolean restores, touched, changed, sizing;
     private float lastX, lastY, atX, atY;
     private Button fade, restore, undo, clear, edges;
 
     static void open(Settings.Pages pages, Sticker one) {
         pages.open("Soft edge", 1, () -> CellarSettings.openStickers(pages, -1, one), (context, column) -> {
+            pages.part();
             StickerBrush view = new StickerBrush(context, one);
             column.addView(view, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Settings.dp(context, HEIGHT_DP)));
             LinearLayout brushes = row(context, column);
@@ -89,14 +84,6 @@ final class StickerBrush extends View {
         super(context);
         this.sticker = sticker;
         setContentDescription("Sticker to brush over");
-        out.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_OUT));
-        // All of it in the middle, and less and less towards its rim.
-        int[] colors = new int[9];
-        for (int i = 0; i < colors.length; i++) {
-            float in = 1f - i / (colors.length - 1f);
-            colors[i] = Math.round(255f * in * in * (3f - 2f * in)) << 24;
-        }
-        brush.setShader(new RadialGradient(0f, 0f, 1f, colors, null, Shader.TileMode.CLAMP));
         ring.setStyle(Paint.Style.STROKE);
         ring.setStrokeWidth(Settings.dp(context, 1.5f));
         ring.setColor(Settings.PRIMARY & 0xFFFFFF | 0xB0000000);
@@ -142,7 +129,6 @@ final class StickerBrush extends View {
 
     private void show(Stickers.Brushed next) {
         brushed = next;
-        if (next != null) mask = new Canvas(next.gone);
         place();
         follow();
     }
@@ -163,17 +149,15 @@ final class StickerBrush extends View {
     private void undo() {
         if (brushed == null || before.isEmpty()) return;
         Bitmap was = before.pop();
-        brushed.gone.eraseColor(0);
-        brushed.any = was.getWidth() > 1;
-        if (brushed.any) mask.drawBitmap(was, 0f, 0f, null);
+        if (was.getWidth() > 1) brushed.reset(was);
+        else brushed.clear();
         changed();
     }
 
     private void clear() {
         if (brushed == null) return;
         remember();
-        brushed.gone.eraseColor(0);
-        brushed.any = false;
+        brushed.clear();
         changed();
     }
 
@@ -185,14 +169,7 @@ final class StickerBrush extends View {
         int width = picture.getWidth(), height = picture.getHeight();
         int[] pixels = new int[width * height];
         picture.getPixels(pixels, 0, width, 0, 0, width, height);
-        float[] stays = StickerFilter.edges(pixels, width, height, 0.12f + 0.88f * sSize / STEPS);
-        for (int i = 0; i < pixels.length; i++) pixels[i] = Math.round(255f * (1f - stays[i])) << 24;
-        paint.setAlpha(255);
-        mask.save();
-        mask.scale(brushed.scale, brushed.scale);
-        mask.drawBitmap(Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888), null, brushed.part, paint);
-        mask.restore();
-        brushed.any = true;
+        brushed.fade(StickerFilter.edges(pixels, width, height, 0.12f + 0.88f * sSize / STEPS));
         changed();
     }
 
@@ -260,17 +237,10 @@ final class StickerBrush extends View {
     }
 
     private void stamp(float x, float y) {
-        float scale = brushed.scale * brushed.part.width() / box.width(), reach = Math.max(0.75f, radius() * scale);
+        float scale = brushed.part.width() / box.width();
         // So much each time that one stroke comes to the strength that was chosen.
         float strength = 0.06f + 0.93f * sStrength / STEPS;
-        brush.setAlpha(Math.max(2, Math.round(255f * (1f - (float) Math.pow(1f - strength, 1f / PASSES)))));
-        brush.setXfermode(restores ? new PorterDuffXfermode(PorterDuff.Mode.DST_OUT) : null);
-        mask.save();
-        mask.translate(brushed.part.left * brushed.scale + (x - box.left) * scale, brushed.part.top * brushed.scale + (y - box.top) * scale);
-        mask.scale(reach, reach);
-        mask.drawCircle(0f, 0f, 1f, brush);
-        mask.restore();
-        if (!restores) brushed.any = true;
+        brushed.stamp((x - box.left) * scale, (y - box.top) * scale, radius() * scale, 1f - (float) Math.pow(1f - strength, 1f / PASSES), restores);
     }
 
     private float radius() {
@@ -291,10 +261,6 @@ final class StickerBrush extends View {
         float around = 2f * Settings.dp(getContext(), AROUND_DP), wide = brushed.picture.getWidth(), high = brushed.picture.getHeight();
         float scale = Math.min((getWidth() - around) / wide, (getHeight() - around) / high) / 2f;
         box.set(getWidth() / 2f - wide * scale, getHeight() / 2f - high * scale, getWidth() / 2f + wide * scale, getHeight() / 2f + high * scale);
-        place.setScale(1f / brushed.scale, 1f / brushed.scale);
-        place.postTranslate(-brushed.part.left, -brushed.part.top);
-        place.postScale(box.width() / brushed.part.width(), box.height() / brushed.part.height());
-        place.postTranslate(box.left, box.top);
         // Some light behind it, or the edge of a dark one could not be told from the page.
         int glow = Tint.of(0x1F4650) & 0xFFFFFF;
         behind.setShader(new RadialGradient(getWidth() / 2f, getHeight() / 2f, Math.max(getWidth(), getHeight()) / 2f,
@@ -306,9 +272,9 @@ final class StickerBrush extends View {
     protected void onDraw(Canvas canvas) {
         if (brushed == null || behind.getShader() == null) return;
         canvas.drawRect(0f, 0f, getWidth(), getHeight(), behind);
-        canvas.saveLayer(box, null);
+        canvas.saveLayer(box.left - 1f, box.top - 1f, box.right + 1f, box.bottom + 1f, null);
         canvas.drawBitmap(CellarArt.inked(brushed.picture), null, box, paint);
-        canvas.drawBitmap(brushed.gone, place, out);
+        brushed.cut(canvas, box);
         canvas.restore();
         if (touched) canvas.drawCircle(atX, atY, radius(), ring);
         else if (sizing) canvas.drawCircle(getWidth() / 2f, getHeight() / 2f, radius(), ring);

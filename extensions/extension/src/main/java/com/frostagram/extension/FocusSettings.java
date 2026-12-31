@@ -73,8 +73,10 @@ final class FocusSettings {
     // --- One of them ------------------------------------------------------------------------
 
     private static void edit(Settings.Pages pages, int index) {
-        pages.open("Set hours", 1, () -> open(pages, -1),
-                (context, column) -> buildTime(context, column, pages, index));
+        pages.open("Set hours", 1, () -> open(pages, -1), (context, column) -> {
+            pages.part();
+            buildTime(context, column, pages, index);
+        });
     }
 
     private static void buildTime(Context context, LinearLayout column, Settings.Pages pages, int index) {

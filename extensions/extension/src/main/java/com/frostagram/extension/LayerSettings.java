@@ -51,7 +51,10 @@ final class LayerSettings {
         pages.open("Layers", 1, () -> {
             Item one = page[0].vault.chosen();
             CellarSettings.open(pages, -1, one instanceof Sticker == stickers ? one : null, stickers);
-        }, (context, column) -> page[0] = new LayerSettings(context, column, pages, chosen, stickers));
+        }, (context, column) -> {
+            pages.part();
+            page[0] = new LayerSettings(context, column, pages, chosen, stickers);
+        });
     }
 
     private LayerSettings(Context context, LinearLayout column, Settings.Pages pages, Item chosen, boolean stickers) {

@@ -3,6 +3,7 @@ package com.frostagram.extension;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.RectF;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -36,7 +37,10 @@ final class CellarScene extends View {
     private int jars;
     private boolean built = true;
     private CellarArt art;
+    private CellarFade fade;
     private boolean shown;
+    /** The page went off screen, and it stopped. */
+    private boolean away;
     private boolean tap;
     private float downX, downY;
 
@@ -66,16 +70,28 @@ final class CellarScene extends View {
         if (!says.contentEquals(getContentDescription() == null ? "" : getContentDescription())) setContentDescription(says);
         int next = Math.min(resting, MANY);
         if (next == jars && cellar == built) return;
+        changes(false);
         jars = next;
         built = cellar;
         art = null;
         invalidate();
     }
 
+    /** What draws it while it changes. */
+    void fadeWith(CellarFade fade) {
+        this.fade = fade;
+    }
+
+    /** It is about to look different, or to go. */
+    private void changes(boolean goes) {
+        if (fade != null && shown) fade.begin(art, goes);
+    }
+
     /** The stickers changed, or their pictures are there now. */
     static void redraw() {
         CellarScene scene = sScene.get();
         if (scene == null) return;
+        scene.changes(false);
         scene.art = null;
         scene.invalidate();
     }
@@ -96,8 +112,14 @@ final class CellarScene extends View {
     /**
      * Show it in the middle of the room between these two, as tall as that allows, or not at
      * all.
+     *
+     * @param calm whether the page rests, so that it can take its time to go
      */
-    void showBetween(boolean show, int top, int bottom) {
+    void showBetween(boolean show, int top, int bottom, boolean calm) {
+        if (away && MessagesPage.isOnScreen(this)) {
+            away = false;
+            invalidate();
+        }
         int room = bottom - top;
         show = show && getHeight() > 0;
         if (show) {
@@ -107,6 +129,7 @@ final class CellarScene extends View {
             int wide = Math.min(Settings.dp(getContext(), vaultWidth(height)), ((View) getParent()).getWidth());
             ViewGroup.LayoutParams lp = getLayoutParams();
             if (show && (lp.height != px || lp.width != wide)) {
+                if (isSettled()) changes(false);
                 lp.height = px;
                 lp.width = wide;
                 setLayoutParams(lp);
@@ -114,7 +137,14 @@ final class CellarScene extends View {
             // Where it will be once laid out at that height.
             if (show) setTranslationY(top + (room - px) / 2);
         }
-        if (show == shown) return;
+        if (show == shown) {
+            if (!show && !calm && fade != null) fade.stop();
+            return;
+        }
+        if (!show) {
+            if (calm) changes(true);
+            else if (fade != null) fade.stop();
+        }
         shown = show;
         animate().cancel();
         if (show) {
@@ -195,7 +225,7 @@ final class CellarScene extends View {
     /** The frost drew a frame: every third one moves the cellar along, so that it needs none of its own. */
     static void onFrostFrame() {
         CellarScene scene = sScene.get();
-        if (scene != null && scene.built && ++sFrames % 3 == 0 && scene.isShown() && ValueAnimator.areAnimatorsEnabled()) scene.invalidate();
+        if (scene != null && scene.built && ++sFrames % 3 == 0 && MessagesPage.isOnScreen(scene) && ValueAnimator.areAnimatorsEnabled()) scene.invalidate();
     }
 
     /** There are no more of those: from the next time it is drawn on it keeps its own time. */
@@ -209,17 +239,48 @@ final class CellarScene extends View {
         art = null;
     }
 
+    /** Whether it has the size it was last given. */
+    boolean isSettled() {
+        return getWidth() == getLayoutParams().width && getHeight() == getLayoutParams().height;
+    }
+
+    /** Where it is in another view of the page. */
+    void place(RectF where, View other) {
+        float left = getX() - other.getX(), top = getY() - other.getY();
+        where.set(left, top, left + getWidth(), top + getHeight());
+    }
+
+    CellarArt art() {
+        if (art == null && getWidth() > 0 && getHeight() > 0) {
+            Stickers.load(getContext(), CellarScene::redraw);
+            art = new CellarArt(getWidth(), getHeight(), getResources().getDisplayMetrics().density, jars, Cellar.order(), null, built, Cellar.isLit(),
+                    PhoneMotion.sway());
+        }
+        return art;
+    }
+
+    static float time(long at) {
+        return (at % 3_600_000L) / 1000f;
+    }
+
     @Override
     protected void onDraw(Canvas canvas) {
-        if (art == null) {
-            Stickers.load(getContext(), CellarScene::redraw);
-            art = new CellarArt(getWidth(), getHeight(), getResources().getDisplayMetrics().density, jars, Cellar.order(), null, built, Cellar.isLit());
-        }
+        if (fade != null && fade.isDrawing()) return;
+        CellarArt art = art();
+        if (art == null) return;
         // Stickers alone stand still.
         boolean moves = built && ValueAnimator.areAnimatorsEnabled();
-        art.draw(canvas, moves ? (getDrawingTime() % 3_600_000L) / 1000f : 0f);
-        // Without the frost it keeps its own time. Not while the page is off screen: then
-        // nothing is drawn, and this is not called.
+        // Instagram keeps the page next to the screen while another one is there, and Android has it drawn all the same.
+        away = moves && !MessagesPage.isOnScreen(this);
+        if (moves && !away && art.sways()) PhoneMotion.keep(this);
+        art.draw(canvas, moves ? time(getDrawingTime()) : 0f);
+        if (away) return;
+        // While it swings it takes every frame there is.
+        if (moves && art.sways() && !PhoneMotion.isCalm()) {
+            postInvalidateOnAnimation();
+            return;
+        }
+        // Without the frost it keeps its own time.
         if (moves && !Frost.isMoving()) postInvalidateDelayed(FRAME_MS);
     }
 }

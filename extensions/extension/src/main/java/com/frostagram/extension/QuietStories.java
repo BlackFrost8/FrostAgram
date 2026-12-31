@@ -28,8 +28,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * Muted means gone: whatever they post, however it is watched, and in a peek too.
  *
  * Only the tray's list is shortened, not the stories themselves: a quiet person's
- * profile still shows theirs. {@link ShowStoriesButton} brings back for a while those left out
- * because their story was watched, but never someone muted or chosen to be quiet. They are
+ * profile still shows theirs. {@link InboxTop} brings back on a tap everybody left out
+ * because their story was watched, whoever they are, but never someone muted. Those are
  * not counted either.
  *
  * The obfuscated types are only known to the Quiet stories patch, which rewrites the
@@ -46,9 +46,8 @@ public final class QuietStories {
     /** People to leave out whose story was watched since the tray was last on screen. */
     private static final Set<String> JUST_WATCHED = ConcurrentHashMap.newKeySet();
 
-    /** How long a peek at the people left out lasts. */
-    private static final long PEEK_MS = 5 * 60_000L;
-    private static volatile long sPeekUntil;
+    /** Whether the people left out are shown for now: until the eye is tapped again, or Instagram starts anew. */
+    private static volatile boolean sPeeking;
 
     /** The entry that adds a story, while you have none of your own. */
     private static final String ADD = "add_to_story";
@@ -69,6 +68,8 @@ public final class QuietStories {
     /** What becomes of an entry: it stays, a peek shows it, or not even a peek does. */
     private static final int SHOWN = 0, PEEKABLE = 1, GONE = 2;
     private static volatile int sHidden, sOthers = -1;
+    /** Whether the tray starts with your own entry. */
+    private static volatile boolean sOwnFirst;
     /** About as many people as fill the width of the screen. */
     private static final int ENOUGH = 4;
     private static final long ASK_MS = 600L;
@@ -133,6 +134,7 @@ public final class QuietStories {
             trace("list of " + people.size() + ", kept " + given.size() + kinds(given, session) + ", peekable " + peekable
                     + ", just watched " + JUST_WATCHED.size() + ", peeking " + isPeeking() + ", watched off " + watched);
             remember(given, own);
+            sOwnFirst = own != null && !given.isEmpty() && !isOther(reelId(given.get(0)), own);
             return given;
         } catch (Throwable t) {
             return people;
@@ -181,19 +183,19 @@ public final class QuietStories {
         return sOthers;
     }
 
-    static boolean isPeeking() {
-        return SystemClock.elapsedRealtime() < sPeekUntil;
+    static boolean isOwnFirst() {
+        return sOwnFirst;
     }
 
-    /** Show the people left out for a while, or stop showing them. */
+    static boolean isPeeking() {
+        return sPeeking;
+    }
+
+    /** Show the people left out as if they never were, or stop showing them. */
     static void setPeeking(boolean on) {
-        final long until = on ? SystemClock.elapsedRealtime() + PEEK_MS : 0L;
-        sPeekUntil = until;
+        sPeeking = on;
         refresh();
         MessagesPage.updateSoon();
-        if (on) new Handler(Looper.getMainLooper()).postDelayed(() -> {
-            if (sPeekUntil == until) setPeeking(false);
-        }, PEEK_MS);
     }
 
     /**
@@ -255,7 +257,7 @@ public final class QuietStories {
         // First of all: watching a muted person's story from their profile must not bring them here.
         if ((quiet || muted) && isMuted(person)) return GONE;
         if (JUST_WATCHED.contains(id) || !(quiet || watched) || !isWatched(person, session)) return SHOWN;
-        return QuietChats.isChosenPerson(id) ? GONE : PEEKABLE;
+        return PEEKABLE;
     }
 
     /**

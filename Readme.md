@@ -62,12 +62,12 @@ the bottom bar.
 
 | Page | What is in it |
 |------|---------------|
-| **Theme** | The colour of everything, from a few to pick from, two sliders or a code. *Vibrancy* makes all of it stronger. Under *Advanced*, a colour of its own for each of 43 things. Needs Android 11 |
+| **Theme** | The colour of everything, from a few to pick from, two sliders or a code. *Vibrancy* makes all of it stronger. Under *Advanced*, a colour of its own for each of 46 things. Needs Android 11 |
 | **Cold Cellar** | Messages as the main page, with the stories on top. The *i* next to it says what it changes |
 | **Focus** | Quiet everyone now or at set hours, silent notifications |
 | **Hidden** | Home feed and Reels, Explore, Stories, suggestions, ads, comments, Instants, notes, the notifications and Threads buttons; the permanent lock |
 | **Quiet chats** | Everyone, or single people |
-| **Messages** | Notes button, quiet chats button, day card, hidden stories; the cellar scene of Cold Cellar with its jars and barrels; your own stickers, in it or without it; Instagram's own search bar and headings |
+| **Messages** | Notes button, quiet chats button, day card, hidden stories; the cellar scene of Cold Cellar with its jars and barrels, and how it moves with the phone; your own stickers, in it or without it; Instagram's own search bar and headings |
 | **Timer** | A daily or weekly time during which hidden things work again |
 | **Bottom bar** | Which icons it has, and the one Instagram opens on |
 | **Feed** | Only people you follow, in the order they posted; no stories of muted people, none you have watched |

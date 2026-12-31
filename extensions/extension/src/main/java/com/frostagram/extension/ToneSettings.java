@@ -67,6 +67,7 @@ final class ToneSettings {
     private static void pick(Settings.Pages pages, Tone tone) {
         sAt = pages.scroll.getScrollY();
         pages.open(tone.label, 1, () -> open(pages, -1), (context, column) -> {
+            pages.part();
             Sample sample = new Sample(context, tone);
             column.addView(sample, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, Settings.dp(context, sample.isCellar ? Sample.VAULT_DP : 104)));
@@ -153,7 +154,7 @@ final class ToneSettings {
             canvas.translate(getWidth() / density / 2f, getHeight() / density / 2f);
             paint.setShader(null);
             switch (tone) {
-                case BUTTON: case BADGE: case SHEET: case FIELD: case TAB: case PANEL:
+                case BUTTON: case BADGE: case SHEET: case FIELD: case TAB: case PANEL: case BUBBLES:
                     paint.setColor(color);
                     canvas.drawRoundRect(-62f, -25f, 62f, 25f, 12f, 12f, paint);
                     word(canvas, 0xFFF8F9F9);
@@ -173,6 +174,13 @@ final class ToneSettings {
                     paint.setShader(null);
                     paint.setColor(color);
                     canvas.drawCircle(0f, 0f, 24f, paint);
+                    if (Shade.luminance(color) >= 0.03) return;
+                    // Or it could not be told from the page.
+                    paint.setColor(Settings.OUTLINE_VARIANT);
+                    paint.setStyle(Paint.Style.STROKE);
+                    paint.setStrokeWidth(1f);
+                    canvas.drawCircle(0f, 0f, 24f, paint);
+                    paint.setStyle(Paint.Style.FILL);
             }
         }
 

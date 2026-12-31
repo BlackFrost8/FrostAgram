@@ -79,6 +79,10 @@ Yes. *Settings → Messages → Stickers* takes up to twelve pictures, with *Add
 
 Yes, with *Settings → Messages → Jars and barrels*. From your first change on, the number of jars no longer follows your quiet chats. *Reset* on the same page brings that back. *Lantern* takes the light away, and once the last jar and barrel is gone, so are the shelves.
 
+## Why does the lantern swing?
+
+It moves with your phone, and so does what is in the jars. *Settings → Messages → Movement* changes how strongly, or turns it off.
+
 If a picture is in neither, it is in a private folder of another app. Save or share it from that app to the gallery first.
 
 ## Does the other person see that I read their message?

@@ -192,6 +192,11 @@ public final class Frost {
         return (color & 0xFFFFFFFFL) == 0L ? (long) Glass.grey((int) (color >> 32)) << 32 : color;
     }
 
+    /** The colour of a note's bubble where Compose draws it. Its tail and what lies on it take the same. */
+    public static long noteColor(long color) {
+        return (color & 0xFFFFFFFFL) == 0L ? (long) Glass.bubble((int) (color >> 32)) << 32 : color;
+    }
+
     static boolean isPage(long color) {
         return (color & 0xFFFFFFFFL) == 0L && (int) (color >> 32) == PAGE;
     }

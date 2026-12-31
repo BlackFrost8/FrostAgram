@@ -566,6 +566,8 @@ public final class Settings {
         final View about;
         /** Gives what is around the pages the theme's colour again. */
         final Runnable recolor;
+        /** The page changes a single thing out of several: Done leaves only that page. */
+        private boolean isPart;
 
         Pages(Context context, SettingsDialog dialog, View header, TextView title, Button corner, ScrollView scroll,
               LinearLayout column, View about, Runnable recolor) {
@@ -582,6 +584,7 @@ public final class Settings {
 
         void showOverview(boolean animate) {
             dialog.onBack = null;
+            isPart = false;
             header.setVisibility(View.GONE);
             about.setVisibility(View.VISIBLE);
             swap(animate, -1, () -> buildOverview(context, column, this));
@@ -602,7 +605,17 @@ public final class Settings {
             about.setVisibility(View.INVISIBLE);
             title.setText(name);
             corner.setVisibility(View.GONE);
+            isPart = false;
             swap(true, direction, () -> builder.build(context, column));
+        }
+
+        /** For a page that is being built: it is about one thing out of several, and Done goes back to those. */
+        void part() {
+            isPart = true;
+        }
+
+        boolean isPart() {
+            return isPart;
         }
 
         /** For a page that is being built: something small that is always on the screen. */
@@ -671,7 +684,7 @@ public final class Settings {
         root.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        // On every page, so Done is always one tap away.
+        // On every page, so Done is never far away.
         LinearLayout actions = new LinearLayout(context);
         LinearLayout.LayoutParams actionsLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -682,17 +695,7 @@ public final class Settings {
         actions.addView(about);
         actions.addView(new View(context), new LinearLayout.LayoutParams(0, 1, 1f));
         Button done = plainButton(context, "Done", PRIMARY, 22f);
-        done.setOnClickListener(v -> {
-            dialog.dismiss();
-            onDone(context);
-        });
         actions.addView(done);
-        // Say beforehand when leaving will restart Instagram, whichever switch it is that needs it.
-        root.getViewTreeObserver().addOnPreDrawListener(() -> {
-            String leaving = Config.isRestartPending() ? "Restart Instagram" : "Done";
-            if (!leaving.contentEquals(done.getText())) done.setText(leaving);
-            return true;
-        });
 
         Runnable recolor = () -> {
             back.setImageTintList(ColorStateList.valueOf(ON_SURFACE));
@@ -703,9 +706,23 @@ public final class Settings {
         };
         recolor.run();
         Pages pages = new Pages(context, dialog, header, title, corner, scroll, column, about, recolor);
-        about.setOnClickListener(v -> pages.open("About", Settings::buildAbout));
+        about.setOnClickListener(v -> openAbout(pages, 1));
         back.setOnClickListener(v -> {
             if (dialog.onBack != null) dialog.onBack.run();
+        });
+        done.setOnClickListener(v -> {
+            if (pages.isPart()) {
+                dialog.onBack.run();
+                return;
+            }
+            dialog.dismiss();
+            onDone(context);
+        });
+        // Say beforehand when leaving will restart Instagram, whichever switch it is that needs it.
+        root.getViewTreeObserver().addOnPreDrawListener(() -> {
+            String leaving = Config.isRestartPending() && !pages.isPart() ? "Restart Instagram" : "Done";
+            if (!leaving.contentEquals(done.getText())) done.setText(leaving);
+            return true;
         });
         pages.showOverview(false);
         Consumer<Pages> start = startAt;
@@ -840,7 +857,7 @@ public final class Settings {
             addWords(context, words, "On", "Messages is the main page, with the stories on top.",
                     "Home and Reels are hidden.",
                     "The cellar stands where your quiet chats would be.",
-                    "The eye after the stories shows the hidden ones.");
+                    "The eye at the top shows your hidden stories.");
             addWords(context, words, "Off", "Home and Reels are back, unless you hid them yourself.",
                     "Messages has no cellar. Your stickers still show under your chats, if there is room.");
             scroll.addView(words);
@@ -1049,7 +1066,7 @@ public final class Settings {
         if (Config.isNotesBlocked()) greyOut(page.getChildAt(0));
         addPageSwitch(context, page, "Quiet chats button", null, "quiet_chats_button", Config.isQuietChatsButtonEnabled());
         addPageSwitch(context, page, "Day card", "Date and time spent", "day_card", Config.isDayCardEnabled());
-        addPageSwitch(context, page, "Hidden stories", "An eye at the end of the row", "caught_up_note", Config.isStoriesEyeEnabled());
+        addPageSwitch(context, page, "Hidden stories", "An eye at the top right", "caught_up_note", Config.isStoriesEyeEnabled());
         if (!Config.isQuoicouviewEnabled()) greyOut(page.getChildAt(3));
         sealGroup(context, page);
 
@@ -1060,13 +1077,16 @@ public final class Settings {
                     Config.putBoolean("quiet_cellar", on);
                     MessagesPage.refresh();
                     setAvailable(cellar.getChildAt(1), on);
+                    setAvailable(cellar.getChildAt(3), on);
                 });
         addSectionRow(context, cellar, "Jars and barrels", null, () -> CellarSettings.openThings(pages, 1, null));
         // On the page with the cellar or without it.
         addSectionRow(context, cellar, "Stickers", null, () -> CellarSettings.openStickers(pages, 1, null));
+        addSectionRow(context, cellar, "Movement", null, () -> MotionSettings.open(pages));
         sealGroup(context, cellar);
         if (!cold) greyOut(cellar.getChildAt(0));
         setAvailable(cellar.getChildAt(1), Config.isCellarShown());
+        setAvailable(cellar.getChildAt(3), Config.isCellarShown());
 
         LinearLayout top = addSection(context, column, "From Instagram");
         addPageSwitch(context, top, "Search bar", null, "inbox_search", Config.isInboxSearchShown());
@@ -1121,7 +1141,11 @@ public final class Settings {
         sealGroup(context, ghost);
     }
 
-    private static void buildAbout(Context context, LinearLayout column) {
+    private static void openAbout(Pages pages, int direction) {
+        pages.open("About", direction, () -> pages.showOverview(true), (context, column) -> buildAbout(context, column, pages));
+    }
+
+    private static void buildAbout(Context context, LinearLayout column, Pages pages) {
         String base = null;
         try {
             base = context.getPackageManager().getPackageInfo(context.getPackageName(), 0).versionName;
@@ -1130,6 +1154,14 @@ public final class Settings {
         }
         LinearLayout about = addGroup(context, column);
         makeRow(context, about, Project.NAME + " " + Project.VERSION, base == null ? null : "Instagram " + base);
+        addSectionRow(context, about, "Tutorial", null, () -> {
+            Activity activity = Activities.forContext(context);
+            // The colour may be another one afterwards.
+            if (activity != null) Tutorial.show(activity, false, () -> {
+                pages.recolor.run();
+                openAbout(pages, -1);
+            });
+        });
         if (Project.hasReleases()) {
             addSectionRow(context, about, "Source code", null, () -> openUrl(context, Project.page()));
         }

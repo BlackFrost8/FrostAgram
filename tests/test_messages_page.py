@@ -201,6 +201,30 @@ public class Harness {
         check("not laid out yet", Presses.pressedScale(0, density) == 1f);
     }
 
+    /** Your own story stands in the middle by itself, and first in a row with others. */
+    static void row() {
+        check("alone", Texts.shift(0, 1, 1080, 0, 294, 0) == 393);
+        check("a button on the other side", Texts.across(1080, 933, 1057) == 23 - 933 && Texts.across(1080, 23, 147) == 933 - 23);
+        check("the eye says", Texts.describe(0, false).equals("No hidden stories") && Texts.describe(1, false).equals("Show 1 hidden story")
+                && Texts.describe(4, false).equals("Show 4 hidden stories") && Texts.describe(4, true).equals("Hide stories"));
+        check("somebody's story", Texts.shift(1, 2, 1080, 0, 768, 303) == 0 && Texts.shift(9, 4, 1080, -200, 1300, 0) == 0);
+        check("a peek at the hidden ones", Texts.shift(0, 5, 1080, 0, 1300, 303) == 0);
+        check("somebody's is coming", Texts.shift(1, 1, 1080, 0, 474, 303) == 0);
+        check("not read yet", Texts.shift(-1, 1, 1080, 0, 474, 0) == 0 && Texts.shift(-1, 1, 1080, 0, 474, 303) == 303);
+        check("between two lists", Texts.shift(0, 0, 1080, Integer.MAX_VALUE, 0, 303) == 303);
+        check("wider than the row", Texts.shift(0, 1, 400, 0, 474, 0) == 0);
+    }
+
+    /** The cellar changes again while it is still on its way from one shape to the other: it goes on from where it is. */
+    static void change() {
+        check("from here to there", Texts.ease(0f) == 0f && Texts.ease(1f) == 1f && Texts.ease(0.5f) == 0.5f && Texts.ease(0.1f) < 0.05f);
+        for (float at = 0f; at < 0.71f; at += 0.1f) {
+            float way = Texts.ease(at), here = 300f + (120f - 300f) * way, from = Texts.origin(here, 500f, way);
+            check("no jump at " + at, Math.abs(from + (500f - from) * way - here) < 0.05f);
+        }
+        check("nothing left to go", Texts.origin(80f, 90f, 1f) == 90f);
+    }
+
     static long pack(int argb) { return (long) argb << 32; }
 
     /** Which of Instagram's colours give way, as Compose packs them. */
@@ -215,6 +239,9 @@ public class Harness {
         check("a colour does not", Colors.pageColor(pack(0xFF2456E8)) == pack(0xFF2456E8) && Colors.pageColor(pack(0xFF401010)) == pack(0xFF401010));
         check("nor a see-through one", Colors.pageColor(pack(0x800C1014)) == pack(0x800C1014));
         check("nor white", Colors.pageColor(pack(0xFFFFFFFF)) == pack(0xFFFFFFFF));
+        check("a note is written on smoke", Colors.noteColor(pack(0xFF2B3036)) == pack(0xFF181F1F) && Colors.bubble(0xFF0A4A4C) == 0xFF181F1F);
+        check("not in the light theme", Colors.noteColor(pack(0xFFFFFFFF)) == pack(0xFFFFFFFF) && Colors.bubble(0xFFF3F5F7) == 0xFFF3F5F7);
+        check("nor what is see-through", Colors.bubble(0x802B3036) == 0x802B3036 && Colors.noteColor(pack(0xFF2B3036) | 1L) == (pack(0xFF2B3036) | 1L));
         check("a circle's grey turns as well", Colors.circleColor(pack(0xFF25282D)) == pack(0xFF192931));
         check("but not to nothing, nor its colour", Colors.circleColor(pack(0xFF0C1014)) == pack(0xFF0C1014)
                 && Colors.circleColor(pack(0xFF2456E8)) == pack(0xFF2456E8) && Colors.circleColor(pack(0xFF25282D) | 1L) == (pack(0xFF25282D) | 1L));
@@ -231,6 +258,8 @@ public class Harness {
         goals();
         art();
         press();
+        row();
+        change();
         cellar();
         System.out.println("OK");
     }
@@ -251,7 +280,7 @@ STUBS = {
                   "public static int red(int c) { return c >> 16 & 255; } public static int green(int c) { return c >> 8 & 255; }"
                   "public static int blue(int c) { return c & 255; } }",
     # The theme's colour is test_theme.py's.
-    "Tint.java": "package com.frostagram.extension; class Tint { static int themed(Tone t, int c) { return c; } static boolean isPicked(int c) { return false; } }",
+    "Tint.java": "package com.frostagram.extension; class Tint { static int themed(Tone t, int c) { return c; } static boolean isPicked(int c) { return false; } static int bubble() { return 0xFF181F1F; } }",
     "Tone.java": "package com.frostagram.extension; enum Tone { SHEET, FIELD, TAB }",
     "SystemClock.java": "package android.os; public class SystemClock { public static long elapsedRealtime() { return 0; } }",
 }
@@ -278,22 +307,29 @@ class MessagesPageTests(unittest.TestCase):
                 r"private static final int FIELD = [^;]+;",
                 r"private static final int SHEETS = [^;]+;",
                 r"static int grey\(.*?\n    \}",
+                r"public static int bubble\(.*?\n    \}",
                 r"public static long fieldColor\(.*?\n    \}",
                 r"static boolean isDark\(.*?\n    \}")] + [
                 re.search(pattern, frost, re.S).group(0) for pattern in (
                     r"static final int PAGE = [^;]+;",
                     r"public static long pageColor\(.*?\n    \}",
                     r"public static long circleColor\(.*?\n    \}",
+                    r"public static long noteColor\(.*?\n    \}",
                     r"static boolean isPage\(.*?\n    \}")]
             (build / "Colors.java").write_text(
                 "package com.frostagram.extension; import android.graphics.Color; class Colors {\n"
-                + "\n".join(rules).replace("Glass.grey(", "grey(") + "\n}", encoding="utf-8")
+                + "\n".join(rules).replace("Glass.grey(", "grey(").replace("Glass.bubble(", "bubble(") + "\n}", encoding="utf-8")
             today = (SRC / "TodaySheet.java").read_text(encoding="utf-8")
             art = (SRC / "FrostArt.java").read_text(encoding="utf-8")
+            top = (SRC / "InboxTop.java").read_text(encoding="utf-8")
+            fade = (SRC / "CellarFade.java").read_text(encoding="utf-8")
             texts = [re.search(pattern, source, re.S).group(0) for source, pattern in (
                 (today, r"static String goalText\(.*?\n    \}"),
                 (today, r"static String shortTime\(.*?\n    \}"),
-                (art, r"static Boolean isBrand\(int\[\].*?\n    \}"))]
+                (art, r"static Boolean isBrand\(int\[\].*?\n    \}"),
+                ((SRC / "StoriesTrayRow.java").read_text(encoding="utf-8"), r"static int shift\(int others.*?\n        \}"),
+                (top, r"static int across\(.*?\n    \}"), (top, r"static String describe\(.*?\n    \}"),
+                (fade, r"static float ease\(.*?\n    \}"), (fade, r"static float origin\(.*?\n    \}"))]
             (build / "Texts.java").write_text(
                 "package com.frostagram.extension; import android.graphics.Color; class Texts {\n"
                 + "\n".join(texts) + "\n}", encoding="utf-8")

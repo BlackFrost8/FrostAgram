@@ -1,12 +1,20 @@
 package com.frostagram.extension;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Shader;
 import android.view.View;
+import android.view.ViewGroup;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
+import android.widget.TextView;
+
+import java.util.Collections;
+import java.util.Set;
+import java.util.WeakHashMap;
 
 /**
  * The stories row of the Direct inbox in Cold Cellar mode: a row type of
@@ -62,14 +70,115 @@ public final class StoriesTrayRow {
 
     /** The row's view: a frame the stories tray is placed in, with a thin line under it. */
     static final class Host extends FrameLayout {
-        private static final int EDGE_DP = 16;
+        private static final int EDGE_DP = 16, SLIDE_MS = 340;
         /** A grey for a dark page and a light one. */
         private static final int LINE = 0x4D7D9AA2;
         private final Paint line = new Paint();
         private int fadedFor;
+        /** How far to the right the pictures are, and where they are going. */
+        private float shift;
+        private int goal;
+        private boolean placed;
+        private ValueAnimator slide;
+        private String ownName;
+        /** Names that are out of sight. */
+        private final Set<View> nameless = Collections.newSetFromMap(new WeakHashMap<>());
 
         Host(Context context) {
             super(context);
+        }
+
+        /** The tray's own list of pictures. */
+        ViewGroup tray() {
+            View frame = getChildAt(0);
+            if (!(frame instanceof ViewGroup)) return null;
+            for (int i = 0; i < ((ViewGroup) frame).getChildCount(); i++) {
+                View child = ((ViewGroup) frame).getChildAt(i);
+                if (child instanceof ViewGroup && child.getVisibility() == VISIBLE) return (ViewGroup) child;
+            }
+            return null;
+        }
+
+        /**
+         * Your own story is in the middle, over the cellar, while nobody else's is there, and slides
+         * to the left once somebody's is. Called before every frame.
+         */
+        void balance() {
+            ViewGroup tray = tray();
+            if (tray == null || getWidth() == 0) return;
+            leaveOutOwnName(tray);
+            int left = Integer.MAX_VALUE, right = 0, pictures = tray.getChildCount();
+            for (int i = 0; i < pictures; i++) {
+                left = Math.min(left, tray.getChildAt(i).getLeft());
+                right = Math.max(right, tray.getChildAt(i).getRight());
+            }
+            int others = QuietStories.othersCount(), next = shift(others, pictures, getWidth(), left, right, goal);
+            if (next != goal) {
+                goal = next;
+                if (slide != null) slide.cancel();
+                // Where they belong at first is no movement.
+                if (placed && ValueAnimator.areAnimatorsEnabled()) {
+                    slide = ValueAnimator.ofFloat(shift, goal).setDuration(SLIDE_MS);
+                    slide.setInterpolator(new DecelerateInterpolator(2f));
+                    slide.addUpdateListener(at -> {
+                        shift = (float) at.getAnimatedValue();
+                        invalidate();
+                    });
+                    slide.start();
+                } else {
+                    shift = goal;
+                }
+            }
+            placed |= others >= 0 && pictures > 0;
+            if (getChildAt(0).getTranslationX() != shift) getChildAt(0).setTranslationX(shift);
+        }
+
+        /**
+         * Your own picture needs nothing under it that says whose it is. Its place in the row is the
+         * first one, but its view is another person's after some scrolling, so it is told by its words.
+         */
+        private void leaveOutOwnName(ViewGroup tray) {
+            int id = Hiders.resolveId(getContext(), "username");
+            if (id == 0) return;
+            if (QuietStories.isOwnFirst() && !tray.canScrollHorizontally(-1)) {
+                View first = null;
+                for (int i = 0; i < tray.getChildCount(); i++) {
+                    View picture = tray.getChildAt(i);
+                    if (first == null || picture.getLeft() < first.getLeft()) first = picture;
+                }
+                View name = first == null ? null : first.findViewById(id);
+                if (name instanceof TextView && ((TextView) name).length() > 0) ownName = ((TextView) name).getText().toString();
+            }
+            for (int i = 0; ownName != null && i < tray.getChildCount(); i++) {
+                View name = tray.getChildAt(i).findViewById(id);
+                if (!(name instanceof TextView)) continue;
+                boolean own = ownName.contentEquals(((TextView) name).getText());
+                if (own && name.getVisibility() == VISIBLE) {
+                    name.setVisibility(INVISIBLE);
+                    nameless.add(name);
+                } else if (!own && nameless.remove(name)) {
+                    name.setVisibility(VISIBLE);
+                }
+            }
+        }
+
+        /** How far that is for what reaches from left to right in a row this wide. */
+        static int shift(int others, int pictures, int width, int left, int right, int before) {
+            // Not read yet, or between two lists: it stays.
+            if (others < 0 || pictures == 0) return before;
+            return others > 0 || pictures > 1 ? 0 : Math.max(0, (width - left - right) / 2);
+        }
+
+        /** The tray goes back to where Instagram has it. */
+        @Override
+        public void onViewRemoved(View child) {
+            super.onViewRemoved(child);
+            if (slide != null) slide.cancel();
+            child.setTranslationX(0f);
+            shift = goal = 0;
+            placed = false;
+            for (View name : nameless) name.setVisibility(VISIBLE);
+            nameless.clear();
         }
 
         /** It parts the stories from the chats, and gets lost towards the edges. */

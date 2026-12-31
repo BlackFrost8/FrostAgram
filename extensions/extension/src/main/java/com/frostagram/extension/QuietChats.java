@@ -365,11 +365,6 @@ public final class QuietChats {
         return isAccount(user) && (isEveryone() || isQuiet("u:" + user));
     }
 
-    /** Whether a person was made quiet by name, whatever "Quiet everyone" says. */
-    static boolean isChosenPerson(String user) {
-        return isAccount(user) && isQuiet("u:" + user);
-    }
-
     /** Whether an id is an account's. Highlights, ads and shared stories have other kinds of ids. */
     static boolean isAccount(String user) {
         if (user == null || user.isEmpty()) return false;

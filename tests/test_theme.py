@@ -137,6 +137,24 @@ public class Harness {
         // What another version wrote, or something broken.
         check("unknown", Arrays.equals(Tone.read("gone=112233,,=,stone=ff8844,wood,wood=zz,second_icon=a0b0c0"), own));
         check("too light", Shade.luminance(Tone.read("sheet=ffffff")[Tone.SHEET.ordinal()]) < 0.1);
+        // The eyes can be anything, black as well.
+        for (int color : new int[]{0xFF000000, 0xFF000001, 0xFF200000, 0xFFFFFFFF}) {
+            check("an eye in " + hex(color), Tone.EYE.fit(color) == color && Tone.read("eye=" + hex(color).substring(2))[Tone.EYE.ordinal()] == color);
+        }
+        check("the lowest shade", Shade.at(300, 1f, 0f, Tone.EYE.range.least, Tone.EYE.range.most) == 0xFF000000);
+        // Beside black, the slider's hues can still be told apart and from the page.
+        for (int hue = 0; hue < 360; hue += 30) {
+            int shown = Shade.at(hue, 1f, 0f, 0.08, 1);
+            check("the slider's " + hex(shown), contrast(0xFF000000, shown) >= 2.4 && Shade.strength(shown) > 0.3f);
+        }
+        // Notes are written on the same smoke in every theme, with a hint of its colour at most.
+        for (int theme : THEMES) for (boolean vivid : new boolean[]{false, true}) {
+            int smoke = Shade.of(Tone.BUBBLES.base, theme, vivid), red = smoke >> 16 & 255, green = smoke >> 8 & 255, blue = smoke & 255;
+            String what = "notes in " + hex(theme) + " on " + hex(smoke);
+            check(what + ", unreadable", contrast(0xFFF8F9F9, smoke) >= 14 && contrast(0xFFA2A9B4, smoke) >= 6);
+            check(what + ", coloured", most(smoke) - Math.min(red, Math.min(green, blue)) <= 9);
+            check(what + ", lost on black", most(smoke) >= 0x18 && most(smoke) <= 0x22);
+        }
     }
     static boolean near(int a, int b, int by) {
         for (int shift = 0; shift <= 16; shift += 8) if (Math.abs((a >> shift & 255) - (b >> shift & 255)) > by) return false;

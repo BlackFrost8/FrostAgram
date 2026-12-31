@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the filter, the places and the layers of what is in the cellar on a plain JVM; no SDK needed."""
+"""Exercise the filter, the places, the layers and the movement of what is in the cellar on a plain JVM; no SDK needed."""
 import os
 from pathlib import Path
 import re
@@ -170,6 +170,167 @@ public class Harness {
             is[i] = is[i] & 0xFFFFFF | Math.round((is[i] >>> 24) * Math.min(1f, stays[i])) << 24;
         }
     }
+    /** Light catches on a sharp edge, and not on one that was made soft. */
+    static void sharp() {
+        int w = 200, h = 160;
+        for (int soft : new int[]{0, 24}) {
+            int[] is = new int[w * h];
+            for (int i = 0; i < is.length; i++) {
+                // To all sides of the frame but the right one.
+                float in = 150.5f - i % w;
+                is[i] = Math.round(255f * Math.max(0f, Math.min(1f, soft == 0 ? in : in / soft))) << 24 | 0x808080;
+            }
+            float[] sharp = StickerFilter.sharp(is, w, h);
+            float at = sharp[40 * (w / 2) + (150 - soft / 2) / 2 - 1], middle = sharp[40 * (w / 2) + 40], frame = sharp[40 * (w / 2)];
+            check("an edge " + soft + " wide: " + at, soft == 0 ? at > 0.9f : at < 0.05f);
+            check("in the middle: " + middle, middle < 0.05f);
+            check("at the frame: " + frame, frame > 0.4f);
+        }
+    }
+
+    /** No line is left of the background a picture was cut out of, by us or before, and what is thin keeps its tone. */
+    static void clean() {
+        int w = 240, h = 200;
+        for (boolean ours : new boolean[]{true, false}) for (int ground : new int[]{255, 0}) {
+            int ink = ground == 255 ? 90 : 160;
+            int[] is = new int[w * h];
+            for (int i = 0; i < is.length; i++) {
+                float x = i % w - 90f, y = i / w - 100f, in = Math.max(70.5f - (float) Math.hypot(x, y), Math.min(3.5f - Math.abs(y), Math.min(x, 110f - x)));
+                float part = Math.max(0f, Math.min(1f, in / 2f));
+                int inside = ink + (Math.hypot(x, y) < 30 ? 60 : 0), tone = Math.round(ground + (inside - ground) * part);
+                is[i] = (ours ? 0xFF : Math.round(255f * Math.min(1f, part * 1.6f))) << 24 | tone * 0x010101;
+            }
+            StickerFilter.frost(is, w, h);
+            int body = is[100 * w + 90 - 55] & 255, most = 0, least = 255, seen = 0;
+            for (int i = 0; i < is.length; i++) {
+                float far = (float) Math.hypot(i % w - 90f, i / w - 100f);
+                if (is[i] >>> 24 < 40 || far < 62 || Math.abs(i / w - 100) < 14 && i % w > 90) continue;
+                most = Math.max(most, is[i] & 255);
+                least = Math.min(least, is[i] & 255);
+                seen++;
+            }
+            check("nothing at the edge", seen > 1000);
+            check("a line around it, on " + ground + (ours ? "" : " before") + ": " + least + " to " + most + ", it is " + body, most < body + 26 && least > body - 26);
+            check("the thin part is gone", is[100 * w + 180] >>> 24 > 200);
+        }
+    }
+
+    /** Held like this for so long, in seconds. A tilt to the right is a right side that is lower. */
+    static long hold(Sway sway, long now, float tilt, float pushX, float seconds) {
+        double turn = Math.toRadians(tilt);
+        for (int i = 0; i < seconds * 50; i++) {
+            sway.felt((float) (-9.81 * Math.sin(turn)) + pushX, (float) (9.81 * Math.cos(turn)), 0f, 0.02f);
+            sway.go(now += 20);
+        }
+        return now;
+    }
+
+    static float hangs(float tilt, float strength) {
+        Sway sway = new Sway();
+        sway.strength = strength;
+        hold(sway, 1000, tilt, 0f, 30f);
+        check("never comes to rest at " + tilt, sway.isCalm());
+        check("liquid and lantern disagree at " + tilt, Math.abs(sway.lantern() - sway.liquid(1)) < 1.5f);
+        return sway.lantern();
+    }
+
+    /** How far the lantern swings to the left and to the right after a short push of the phone to the right. */
+    static float[] pushed(float strength) {
+        Sway sway = new Sway();
+        sway.strength = strength;
+        long now = hold(sway, 1000, 0f, 0f, 1f);
+        float left = 0f, right = 0f, first = 0f;
+        for (int i = 0; i < 400; i++) {
+            now = hold(sway, now, 0f, i < 6 ? 6f : 0f, 0.02f);
+            left = Math.min(left, sway.lantern());
+            right = Math.max(right, sway.lantern());
+            if (first == 0f && Math.abs(sway.lantern()) > 0.5f) first = sway.lantern();
+        }
+        return new float[]{left, right, first};
+    }
+
+    /** The lantern and what is in the jars, while the phone is moved. */
+    static void moving() {
+        check("it hangs straight", Math.abs(hangs(0f, 1f)) < 0.1f);
+        check("it hangs towards the lower side", hangs(20f, 1f) > 15f && hangs(-20f, 1f) < -15f && hangs(20f, 1f) <= 20f);
+        check("stronger than gravity", Math.abs(hangs(20f, 2f) - hangs(20f, 1f)) < 0.5f && hangs(20f, 0.2f) < 6f);
+        check("somebody on their side", Math.abs(hangs(90f, 1f)) < 0.5f && Math.abs(hangs(-88f, 1f)) < 0.5f);
+        Sway flat = new Sway();
+        long now = 1000;
+        for (int i = 0; i < 500; i++) {
+            flat.felt(0f, 0f, 9.81f, 0.02f);
+            flat.go(now += 20);
+        }
+        check("on a table", Math.abs(flat.lantern()) < 0.1f && flat.isCalm());
+
+        float[] soft = pushed(0.3f), as = pushed(1f), hard = pushed(2f);
+        check("it stays behind the phone: " + as[2], as[2] < 0f);
+        check("it swings back", as[1] > 3f && as[0] < -3f);
+        check("strength", soft[1] < as[1] * 0.5f && hard[1] > as[1] * 1.5f);
+
+        // Turned like a page and like a wheel, without being tilted.
+        for (int side = 0; side < 2; side++) {
+            Sway turned = new Sway();
+            now = hold(turned, 1000, 0f, 0f, 1f);
+            turned.turned(0f, side == 0 ? 3f : 0f, side == 1 ? 3f : 0f);
+            hold(turned, now, 0f, 0f, 0.5f);
+            check("turning does nothing", side == 0 ? turned.lantern() > 4f : turned.lantern() < -4f);
+            turned.still();
+            hold(turned, now + 60_000, 0f, 0f, 30f);
+            check("it goes on without anybody listening", turned.isCalm() && Math.abs(turned.lantern()) < 0.1f);
+        }
+
+        // Shaken as hard as anybody can, with gaps, it stays in the cellar.
+        Sway wild = new Sway();
+        wild.strength = 2f;
+        Random chance = new Random(5);
+        now = 1000;
+        for (int i = 0; i < 4000; i++) {
+            wild.felt(chance.nextFloat() * 80f - 40f, chance.nextFloat() * 80f - 40f, chance.nextFloat() * 80f - 40f, 0.02f);
+            wild.turned(chance.nextFloat() * 30f - 15f, chance.nextFloat() * 30f - 15f, chance.nextFloat() * 30f - 15f);
+            wild.go(now += i % 50 == 0 ? 5000 : 5 + chance.nextInt(30));
+            for (int kind = 0; kind < 5; kind++) {
+                check("out of the cellar", Math.abs(wild.lantern()) <= 42f && Math.abs(wild.liquid(kind)) <= 40f && Math.abs(wild.wave(kind)) <= 1f);
+            }
+        }
+        wild.turned(0f, 0f, 0f);
+        hold(wild, now, 0f, 0f, 40f);
+        check("it never ends", wild.isCalm());
+
+        // A hand that holds it is never quite still, and that is no reason to draw every frame.
+        Sway hand = new Sway();
+        now = hold(hand, 1000, 8f, 0f, 20f);
+        int calm = 0;
+        for (int i = 0; i < 500; i++) {
+            now = hold(hand, now, 8f, (chance.nextFloat() - 0.5f) * 0.08f, 0.02f);
+            if (hand.isCalm()) calm++;
+        }
+        check("a hand keeps it awake: " + calm, calm > 400);
+        hand.drawn();
+        check("moved by nothing", !hand.hasMoved());
+        hand.nudge();
+        hand.go(now + 40);
+        check("a nudge", hand.hasMoved() && !hand.isCalm());
+    }
+
+    /** However a jar is turned, as much of it is under the surface as is full. */
+    static void level() {
+        for (float[] jar : new float[][]{{14f, 21f}, {17f, 16f}, {11f, 27f}}) for (float full : new float[]{0.1f, 0.3f, 0.55f, 0.9f}) {
+            check("upright", Math.abs(Levels.level(jar[0], jar[1], full, 0f) - (jar[1] / 2f - jar[1] * full)) < 0.001f);
+            for (int angle = -180; angle <= 180; angle += 15) {
+                float level = Levels.level(jar[0], jar[1], full, angle);
+                double turn = Math.toRadians(angle);
+                int under = 0, all = 200 * 200;
+                for (int i = 0; i < all; i++) {
+                    double x = (i % 200 + 0.5) / 200 * jar[0] - jar[0] / 2, y = (i / 200 + 0.5) / 200 * jar[1] - jar[1] / 2;
+                    if (x * Math.sin(turn) + y * Math.cos(turn) > level) under++;
+                }
+                float is = under / (float) all;
+                check("some is spilled at " + angle + ": " + is + " of " + full, Math.abs(is - full) < 0.012f);
+            }
+        }
+    }
+
     static void edges() {
         Paint shape = (x, y) -> disc(x, y) || y >= 44 && y <= 47 ? 0xFF808080 : 0;
         float before = 0;
@@ -309,7 +470,26 @@ public class Harness {
         places();
         cropping();
         edges();
+        sharp();
+        clean();
         layers();
+        moving();
+        level();
+        tutorial();
+    }
+
+    /** The chat of the tutorial: down into the jar, a message, and up again, without a jump anywhere. */
+    static void tutorial() {
+        check("it begins and ends with nothing", Chat.seen(0) == 0f && Chat.seen(Chat.ROUND - 1) < 0.01f && Chat.seen(-400) == 0f);
+        check("it stands over the cellar first", Chat.seen(Chat.DOWN) == 1f && Chat.depth(Chat.DOWN) == 0f);
+        check("then it is in the jar", Chat.seen(Chat.MESSAGE) < 0.001f && Chat.depth(Chat.MESSAGE) == 1f && Chat.isIn(Chat.MESSAGE));
+        check("and is back up at the end", Chat.seen(Chat.LEAVES) == 1f && Chat.depth(Chat.LEAVES) == 0f && !Chat.isIn(Chat.LEAVES));
+        for (long time = 1; time < Chat.ROUND; time++) {
+            check("no jump at " + time, Math.abs(Chat.depth(time) - Chat.depth(time - 1)) < 0.01f && Math.abs(Chat.seen(time) - Chat.seen(time - 1)) < 0.02f);
+            check("the jar is only there for a chat that is hardly to be seen", !Chat.isIn(time) || Chat.depth(time) > 0.6f);
+            check("no light out of nowhere", Math.abs(Chat.flash(time) - Chat.flash(time - 1)) < 0.05f && Chat.flash(time) >= 0f);
+            if (Chat.flash(time) > 0f) check("only while the jar is there or about to", time > Chat.DOWN + Chat.TAKES / 2 && time < Chat.UP + 400);
+        }
     }
 }
 '''
@@ -333,7 +513,7 @@ class StickerTests(unittest.TestCase):
             (folder / "Harness.java").write_text(HARNESS, encoding="utf-8")
             for name, text in STUBS.items():
                 (folder / f"{name}.java").write_text("package com.frostagram.extension; " + text, encoding="utf-8")
-            for name in ("StickerFilter.java", "Item.java", "Sticker.java", "Thing.java", "Cellar.java"):
+            for name in ("StickerFilter.java", "Item.java", "Sticker.java", "Thing.java", "Cellar.java", "Sway.java"):
                 (folder / name).write_text((SRC / name).read_text(encoding="utf-8"), encoding="utf-8")
             # Where a frame is touched and how it moves, without the page around it.
             crop = (SRC / "StickerCrop.java").read_text(encoding="utf-8")
@@ -343,6 +523,14 @@ class StickerTests(unittest.TestCase):
                 r"static void move\(.*?\n    \}")]
             (folder / "Frames.java").write_text(
                 "package com.frostagram.extension; class Frames {\n" + "\n".join(frames) + "\n}", encoding="utf-8")
+            liquid = (SRC / "Liquid.java").read_text(encoding="utf-8")
+            (folder / "Levels.java").write_text("package com.frostagram.extension; class Levels {\n"
+                + re.search(r"static float level\(.*?\n    \}", liquid, re.S).group(0) + "\n}", encoding="utf-8")
+            stage = (SRC / "TutorialStage.java").read_text(encoding="utf-8")
+            ease = re.search(r"static float ease\(.*?\n    \}", (SRC / "CellarFade.java").read_text(encoding="utf-8"), re.S).group(0)
+            (folder / "Chat.java").write_text("package com.frostagram.extension; class Chat { static class CellarFade { " + ease + " }\n"
+                + re.search(r"static final long WAITS = [^;]+;", stage).group(0) + "\n"
+                + stage[stage.index("static float eased("):stage.index("// --- A frame")] + "\n}", encoding="utf-8")
             subprocess.run([tool("javac"), "-encoding", "UTF-8", "-d", str(folder), *map(str, folder.glob("*.java"))], check=True)
             subprocess.run([tool("java"), "-cp", str(folder), "com.frostagram.extension.Harness"], check=True)
 

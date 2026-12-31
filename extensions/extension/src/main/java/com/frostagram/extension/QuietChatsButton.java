@@ -3,6 +3,8 @@ package com.frostagram.extension;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.text.TextUtils;
 import android.util.Log;
@@ -82,7 +84,7 @@ final class QuietChatsButton {
             int waiting = InboxHeader.requests();
             ImageView icon = new ImageView(context);
             icon.setScaleType(ImageView.ScaleType.CENTER);
-            icon.setImageDrawable(Settings.igIcon(context, Settings.PRIMARY,
+            icon.setImageDrawable(Settings.igIcon(context, Settings.LAMP,
                     "instagram_direct_pano_outline_24", "instagram_direct_outline_24"));
             return row(context, icon, "Message requests", waiting == 0 ? null : waiting + " waiting", true,
                     InboxHeader::openRequests);
@@ -90,7 +92,7 @@ final class QuietChatsButton {
 
         private View chat(Context context, QuietChats.Chat chat) {
             FrameLayout face = new FrameLayout(context);
-            TextView letter = text(context, initial(chat.name), 22f, Settings.PRIMARY);
+            TextView letter = text(context, initial(chat.name), 22f, Settings.LAMP);
             letter.setTypeface(Settings.titleTypeface(context));
             letter.setGravity(Gravity.CENTER);
             face.addView(letter);
@@ -110,7 +112,7 @@ final class QuietChatsButton {
             row.setPadding(Settings.dp(context, 20), Settings.dp(context, 8), Settings.dp(context, 20), Settings.dp(context, 8));
             row.setBackground(Settings.ripple(Settings.RIPPLE, null));
 
-            face.setBackground(Settings.roundedRect(Settings.SURFACE_CONTAINER_HIGH, PICTURE_DP / 2f, context));
+            face.setBackground(glow(context));
             face.setClipToOutline(true);
             LinearLayout.LayoutParams faceLp = new LinearLayout.LayoutParams(
                     Settings.dp(context, PICTURE_DP), Settings.dp(context, PICTURE_DP));
@@ -130,6 +132,17 @@ final class QuietChatsButton {
                 if (action.getAsBoolean()) close();
             });
             return row;
+        }
+
+        /** Only light behind what has no picture, as behind the icons of the settings. */
+        private static Drawable glow(Context context) {
+            int lamp = Settings.LAMP & 0xFFFFFF;
+            GradientDrawable glow = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{CellarArt.color(lamp, 0.3f), CellarArt.color(lamp, 0.1f), CellarArt.color(lamp, 0f)});
+            glow.setShape(GradientDrawable.OVAL);
+            glow.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+            glow.setGradientRadius(Settings.dp(context, PICTURE_DP) / 2f);
+            return glow;
         }
 
         private static TextView text(Context context, String text, float size, int color) {

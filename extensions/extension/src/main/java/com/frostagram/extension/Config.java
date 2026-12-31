@@ -266,7 +266,7 @@ public final class Config {
 
     static void setDailyGoalMinutes(int minutes) { putLong("daily_goal", minutes); }
 
-    /** The eye after the last story on top of Messages ({@link ShowStoriesButton}). */
+    /** The eye at the top of Messages, for the hidden stories ({@link InboxTop}). */
     public static boolean isStoriesEyeEnabled() { return getBlocked("caught_up_note", true); }
 
     /** Whether Instagram is drawn in grayscale ({@link Grayscale}). Off by default; not a surface. */
@@ -382,6 +382,11 @@ public final class Config {
     public static boolean isOnboardingDone() { return getBlocked("onboarding_done", false); }
 
     public static void setOnboardingDone() { setBlocked("onboarding_done", true); }
+
+    /** The pages that come before that guide on a new install ({@link Tutorial}) were seen or skipped. */
+    public static boolean isTutorialDone() { return getBlocked("tutorial_done", false); }
+
+    public static void setTutorialDone() { setBlocked("tutorial_done", true); }
 
     /**
      * Bottom-navigation icons with a switch, stored per tab as {@code nav_show_<tab>}. All are

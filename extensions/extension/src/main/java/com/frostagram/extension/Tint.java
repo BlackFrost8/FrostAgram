@@ -49,7 +49,7 @@ public final class Tint {
     /** What FrostAgram's own pages are drawn in, and what Instagram was started with. */
     private static volatile int sColor = Shade.CYAN, sStarted = Shade.CYAN;
     private static volatile boolean sVivid, sVividStarted;
-    /** The stronger greys Instagram got: they come by again, and are not to get stronger once more. */
+    /** The stronger greys and the bubbles Instagram got: they come by again, and are not to change once more. */
     private static final Set<Integer> GREYS = ConcurrentHashMap.newKeySet();
     /** The elements' own colours by their number, 0 for one without: the same two. */
     private static final int[] sOwn = new int[Tone.values().length], sOwnStarted = new int[Tone.values().length];
@@ -126,10 +126,17 @@ public final class Tint {
         return own == 0 ? argb : Shade.like(argb, tone.base, own);
     }
 
-    /** Whether this is what sheets or fields are in already, so that it is not exchanged once more. */
+    /** What a note is written on: a smoke with only a hint of the theme, so that it goes with any. */
+    static int bubble() {
+        int out = color(Tone.BUBBLES);
+        GREYS.add(out);
+        return out;
+    }
+
+    /** Whether this is what sheets, fields or bubbles are in already, so that it is not exchanged once more. */
     static boolean isPicked(int argb) {
         return argb == sOwnStarted[Tone.SHEET.ordinal()] || argb == sOwnStarted[Tone.FIELD.ordinal()]
-                || sVividStarted && GREYS.contains(argb);
+                || GREYS.contains(argb);
     }
 
     // --- FrostAgram's own pages ---------------------------------------------------------------

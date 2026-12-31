@@ -41,10 +41,13 @@ enum Tone {
     MIST(Place.CELLAR, "Mist", 0xA8CED6, Range.ANY),
     STICKERS(Place.CELLAR, "Stickers", 0xD7F0F5, Range.ANY),
 
+    NAME(Place.MESSAGES, "Name at the top", 0x00FFFF, Range.MARK),
+    PENCIL(Place.MESSAGES, "New message button", 0x00FFFF, Range.MARK),
+    EYE(Place.MESSAGES, "Eye for hidden stories", 0x00FFFF, Range.FREE),
     NOTES(Place.MESSAGES, "Notes button", 0x00FFFF, Range.MARK),
+    BUBBLES(Place.MESSAGES, "Note bubbles", 0x1A1C1C, Range.FILL),
     CHATS(Place.MESSAGES, "Quiet chats button", 0x00FFFF, Range.MARK),
     DAY(Place.MESSAGES, "Time bars", 0x00FFFF, Range.MARK),
-    PEEK(Place.MESSAGES, "Eye for hidden stories", 0x00FFFF, Range.MARK),
     TRAY(Place.MESSAGES, "Line under stories", 0x7D9AA2, Range.ANY),
     PANEL(Place.MESSAGES, "Cards", 0x0C1518, Range.BACK),
 
@@ -80,7 +83,9 @@ enum Tone {
         BACK(0, 0.09),
         /** The page itself. */
         GLOW(0, 0.03),
-        ANY(0.004, 1);
+        ANY(0.004, 1),
+        /** Down to black, even where that cannot be seen. */
+        FREE(0, 1);
 
         final double least, most;
 

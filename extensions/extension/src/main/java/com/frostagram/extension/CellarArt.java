@@ -41,6 +41,8 @@ final class CellarArt {
     private static final float MIDDLE_INK = 0.45f;
     /** Their pictures in those, and how much of the width of each its lower part takes. */
     private static final Map<Bitmap, Bitmap> PAINTED = new WeakHashMap<>();
+    /** Where the edge of a sticker is sharp enough for light to catch on it. */
+    private static final Map<Bitmap, Bitmap> SHARP = new WeakHashMap<>();
     private static final Map<Bitmap, Float> FEET = new WeakHashMap<>();
 
     /** How much what stands still shows of itself, from 0 to 1. */
@@ -122,6 +124,9 @@ final class CellarArt {
     private final List<Step> steps = new ArrayList<>();
     private final List<Glow> glows = new ArrayList<>();
     private final Item held;
+    /** What moves with the phone, or null when nothing does, and what is in the jars then. */
+    private final Sway sway;
+    private final List<Liquid> liquids = new ArrayList<>();
 
     private static final class Step {
         final Item item;
@@ -155,6 +160,13 @@ final class CellarArt {
      * @param lit whether that has its lantern
      */
     CellarArt(int widthPx, int heightPx, float density, int resting, List<Item> order, Item held, boolean built, boolean lit) {
+        this(widthPx, heightPx, density, resting, order, held, built, lit, null);
+    }
+
+    /** @param sway what moves the lantern and what is in the jars, or null */
+    CellarArt(int widthPx, int heightPx, float density, int resting, List<Item> order, Item held, boolean built, boolean lit, Sway sway) {
+        this.sway = built && held == null ? sway : null;
+        wares.dry = this.sway != null;
         this.density = density;
         this.held = held;
         this.built = built;
@@ -198,6 +210,7 @@ final class CellarArt {
         furnish(order, resting);
         plan();
         if (built && grown > 0f) floor(canvas);
+        out.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_OUT));
         if (held == null) {
             // On a layer of its own: what hides something takes it out of that, and leaves the wall.
             canvas.saveLayer(0f, 0f, width, height, null);
@@ -216,9 +229,9 @@ final class CellarArt {
                 else paint(back, step, null);
             }
             snow(front);
-            out.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_OUT));
         }
         fade(canvas);
+        for (int i = 0; this.sway != null && i < steps.size(); i++) pour(i);
         lantern = this.lit ? lantern() : null;
         fill.setShader(null);
 
@@ -250,6 +263,7 @@ final class CellarArt {
         }
         canvas.save();
         canvas.scale(density, density);
+        for (Liquid one : liquids) one.draw(canvas, sway);
         for (int i = 0; i < glows.size(); i++) {
             Glow one = glows.get(i);
             float beat = 0.5f + 0.5f * (float) Math.sin(now * (0.55f + i * 37 % 11 * 0.045f) + i * 2.4f);
@@ -267,7 +281,7 @@ final class CellarArt {
         if (lit) {
             float hook = TOP + WALL - 1f;
             canvas.save();
-            canvas.rotate((float) Math.sin(now * 0.7f) * 2f, middle, hook);
+            canvas.rotate((float) Math.sin(now * 0.7f) * 2f - (sway == null ? 0f : sway.lantern()), middle, hook);
             glow(canvas, glow, middle, lanternY, 46f * size, 0.34f + 0.05f * (float) Math.sin(now * 1.3f));
             canvas.scale(1f / density, 1f / density);
             canvas.drawBitmap(lantern, middle * density - lantern.getWidth() / 2f, hook * density, picture);
@@ -281,6 +295,11 @@ final class CellarArt {
             canvas.restore();
         }
         canvas.restore();
+    }
+
+    /** Whether anything in it moves with the phone. */
+    boolean sways() {
+        return sway != null && (lit || !liquids.isEmpty());
     }
 
     private Canvas scaled(Canvas canvas) {
@@ -875,11 +894,7 @@ final class CellarArt {
         if (in != null) {
             float far = (float) Math.hypot(spot[2], spot[3]) / 2f + 2f;
             canvas.save();
-            canvas.translate(in[0], in[1]);
-            canvas.rotate(in[4]);
-            canvas.clipPath(wares.above(in[2], in[3]));
-            canvas.rotate(-in[4]);
-            canvas.translate(-in[0], -in[1]);
+            enter(canvas, in);
             if (one instanceof Thing) cut(canvas, one, spot, step.part, false);
             canvas.saveLayer(spot[0] - far, spot[1] - far, spot[0] + far, spot[1] + far, null);
         }
@@ -898,10 +913,68 @@ final class CellarArt {
         canvas.save();
         canvas.translate(in[0], in[1]);
         canvas.rotate(in[4]);
-        wares.sink(canvas, in[2], in[3]);
+        wares.sink(canvas, in[2], in[3], false);
         canvas.restore();
         canvas.restore();
         canvas.restore();
+    }
+
+    /** From here on only what is over the front of this barrel's rim. */
+    private void enter(Canvas canvas, float[] barrel) {
+        canvas.translate(barrel[0], barrel[1]);
+        canvas.rotate(barrel[4]);
+        canvas.clipPath(wares.above(barrel[2], barrel[3]));
+        canvas.rotate(-barrel[4]);
+        canvas.translate(-barrel[0], -barrel[1]);
+    }
+
+    /** If this is a jar, get what is in it ready to be drawn: all of its glass but what is behind something, or down in a barrel. */
+    private void pour(int index) {
+        Item one = steps.get(index).item;
+        float[] spot = one instanceof Thing && !((Thing) one).isBarrel() ? pose(one) : null;
+        if (spot == null || ((Thing) one).full <= 0f) return;
+        double turn = Math.toRadians(spot[4]);
+        float sin = (float) Math.abs(Math.sin(turn)), cos = (float) Math.abs(Math.cos(turn));
+        float across = (spot[2] * 1.12f * cos + spot[3] * sin) / 2f + 2f, down = (spot[2] * 1.12f * sin + spot[3] * cos) / 2f + 2f;
+        int x = (int) Math.floor((spot[0] - across) * density), y = (int) Math.floor((spot[1] - down) * density);
+        Bitmap window = Bitmap.createBitmap((int) Math.ceil(2f * across * density), (int) Math.ceil(2f * down * density), Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(window);
+        canvas.translate(-x, -y);
+        canvas.scale(density, density);
+        Thing barrel = barrelOf(one);
+        float[] in = barrel == null ? null : pose(barrel);
+        canvas.save();
+        if (in != null) enter(canvas, in);
+        canvas.translate(spot[0], spot[1]);
+        canvas.rotate(spot[4]);
+        wares.glass(canvas, (Thing) one, spot[2], spot[3]);
+        canvas.restore();
+        if (in != null) {
+            canvas.save();
+            canvas.translate(in[0], in[1]);
+            canvas.rotate(in[4]);
+            wares.sink(canvas, in[2], in[3], true);
+            canvas.restore();
+        }
+        for (int i = index + 1; i < steps.size(); i++) {
+            Step step = steps.get(i);
+            float[] there = pose(step.item);
+            // Far enough away.
+            if (there == null || Math.hypot(there[0] - spot[0], there[1] - spot[1]) > (Math.hypot(there[2], there[3]) + Math.hypot(spot[2], spot[3])) * 0.6f) continue;
+            if (step.item instanceof Thing) {
+                Thing inside = barrelOf(step.item);
+                float[] around = inside == null ? null : pose(inside);
+                canvas.save();
+                if (around != null) enter(canvas, around);
+                cut(canvas, step.item, there, step.part, false);
+                canvas.restore();
+            }
+            canvas.saveLayer(null, out);
+            paint(canvas, step, null);
+            canvas.restore();
+        }
+        fade(canvas);
+        liquids.add(new Liquid((Thing) one, spot, new RectF(x / density, y / density, (x + window.getWidth()) / density, (y + window.getHeight()) / density), window, liquids.size()));
     }
 
     private void cut(Canvas canvas, Item one, float[] spot, int part, boolean keep) {
@@ -958,8 +1031,10 @@ final class CellarArt {
         float away = Math.max(1f, (float) Math.hypot(lamp[0], lamp[1]));
         canvas.translate(-lamp[0] / away * 1.1f, -lamp[1] / away * 1.1f);
         canvas.drawBitmap(bitmap, null, box, sticker);
-        sticker.setXfermode(null);
         canvas.translate(lamp[0] / away * 1.1f, lamp[1] / away * 1.1f);
+        sticker.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
+        canvas.drawBitmap(sharp(bitmap), null, box, sticker);
+        sticker.setXfermode(null);
         shade(new RadialGradient(lamp[0], lamp[1], reach * 2.4f, new int[]{color(0, 0.6f), color(0, 0.26f), color(0, 0f)},
                 new float[]{0f, 0.4f, 1f}, Shader.TileMode.CLAMP));
         fill.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
@@ -994,6 +1069,20 @@ final class CellarArt {
         Bitmap made = Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888);
         PAINTED.put(picture, made);
         return made;
+    }
+
+    private static Bitmap sharp(Bitmap picture) {
+        Bitmap before = SHARP.get(picture);
+        if (before != null) return before;
+        int width = picture.getWidth(), height = picture.getHeight();
+        int[] pixels = new int[width * height];
+        picture.getPixels(pixels, 0, width, 0, 0, width, height);
+        float[] sharp = StickerFilter.sharp(pixels, width, height);
+        int[] made = new int[sharp.length];
+        for (int i = 0; i < made.length; i++) made[i] = Math.round(255f * sharp[i]) << 24;
+        Bitmap mask = Bitmap.createBitmap(made, (width + 1) / 2, (height + 1) / 2, Bitmap.Config.ARGB_8888);
+        SHARP.put(picture, mask);
+        return mask;
     }
 
     /** Has everything become this colour, as much of it as there was. */

@@ -5,6 +5,7 @@ import android.content.res.ColorStateList;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorFilter;
+import android.graphics.ColorMatrixColorFilter;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
@@ -128,6 +129,15 @@ public final class Glass {
                 0xFF000000 | Math.round(red * 0.68f) << 16 | Math.round(green * 1.02f) << 8 | Math.round(blue * 1.08f));
     }
 
+    /** The colour of a note's bubble instead of the dark theme's grey for it. */
+    public static int bubble(int argb) {
+        try {
+            return Color.alpha(argb) == 255 && isDark(argb) ? Tint.bubble() : argb;
+        } catch (Throwable ignored) {
+            return argb;
+        }
+    }
+
     static boolean isDark(int color) {
         // One picked for sheets or fields can be lighter than Instagram's, but only exists in the dark theme.
         return Tint.isPicked(color) || Color.red(color) < 0x60 && Color.green(color) < 0x60 && Color.blue(color) < 0x60;
@@ -135,22 +145,45 @@ public final class Glass {
 
     // --- The + on your own story ----------------------------------------------------------
 
-    /** Take the ring in the page's colour off the badge, or put it back. */
-    static void cutBadge(ImageView badge, boolean cut) {
+    /** The badge in the theme's colour and without the ring in the page's, or as Instagram has it on a light page. */
+    static void badge(ImageView badge, boolean dark) {
         Drawable drawable = badge.getDrawable();
-        if (cut && drawable != null && !(drawable instanceof Cut)) badge.setImageDrawable(new Cut(drawable));
-        if (!cut && drawable instanceof Cut) badge.setImageDrawable(((Cut) drawable).whole);
+        if (!dark && drawable instanceof Plus) badge.setImageDrawable(((Plus) drawable).whole());
+        if (!dark || drawable == null) return;
+        if (!(drawable instanceof Plus)) badge.setImageDrawable(drawable = new Plus(drawable));
+        ((Plus) drawable).show(Tint.of(Shade.CYAN));
     }
 
-    /** A round drawing without its outer ring. */
-    private static final class Cut extends Drawable {
+    /** Instagram's black + on white, without its outer ring, in another colour. */
+    private static final class Plus extends Drawable {
         /** How much of the radius the badge itself takes; the rest is the ring. */
         private static final float KEEP = 0.83f;
         private final Drawable whole;
         private final Path path = new Path();
+        private int color;
 
-        Cut(Drawable whole) {
-            this.whole = whole;
+        Plus(Drawable whole) {
+            this.whole = whole.mutate();
+        }
+
+        Drawable whole() {
+            whole.setColorFilter(null);
+            return whole;
+        }
+
+        /** White becomes this, and black stays, or turns white where it could not be seen. */
+        void show(int next) {
+            if (next == color) return;
+            color = next;
+            int plus = Shade.isDark(next) ? 0xFF : 0;
+            float[] matrix = new float[20];
+            for (int i = 0; i < 3; i++) {
+                matrix[5 * i] = ((next >> 16 - 8 * i & 0xFF) - plus) / 255f;
+                matrix[5 * i + 4] = plus;
+            }
+            matrix[18] = 1f;
+            whole.setColorFilter(new ColorMatrixColorFilter(matrix));
+            invalidateSelf();
         }
 
         @Override
@@ -172,7 +205,8 @@ public final class Glass {
         @Override public int getIntrinsicWidth() { return whole.getIntrinsicWidth(); }
         @Override public int getIntrinsicHeight() { return whole.getIntrinsicHeight(); }
         @Override public void setAlpha(int alpha) { whole.setAlpha(alpha); }
-        @Override public void setColorFilter(ColorFilter filter) { whole.setColorFilter(filter); }
+        /** It has one already. */
+        @Override public void setColorFilter(ColorFilter filter) { }
         @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
     }
 }

@@ -26,9 +26,14 @@ final class StickerFilter {
 
     /** Change these pixels in place. */
     static void frost(int[] pixels, int width, int height) {
+        boolean photo = false;
         if (!isFilled(pixels, width, height)) {
             if (isCutFromBlack(pixels, width, height)) fade(pixels, width, height);
-        } else if (!cut(pixels, width, height)) round(pixels, width, height);
+        } else if (!cut(pixels, width, height)) {
+            round(pixels, width, height);
+            photo = true;
+        }
+        if (!photo) clean(pixels, width, height);
 
         // Its lightest tone becomes the lightest there is and its darkest comes close to black, but for a few stray points.
         int[] tones = new int[256];
@@ -215,6 +220,35 @@ final class StickerFilter {
         return true;
     }
 
+    /**
+     * The outermost points of what was cut out still have some of what was behind it in them, here or by whoever cut it out:
+     * on white that is a thin bright line all around. They get the colour of what is a little farther in.
+     */
+    private static void clean(int[] pixels, int width, int height) {
+        float far = Math.max(2f, Math.max(width, height) * 0.007f);
+        float[] deep = new float[pixels.length];
+        for (int i = 0; i < pixels.length; i++) deep[i] = pixels[i] >>> 24 > 200 ? Float.MAX_VALUE : 0f;
+        for (int i = 0; i < deep.length; i++) deep[i] = nearer(deep, i, width, height, -1);
+        for (int i = deep.length - 1; i >= 0; i--) deep[i] = nearer(deep, i, width, height, 1);
+        int[] was = pixels.clone();
+        for (int i = 0; i < pixels.length; i++) {
+            if (was[i] >>> 24 == 0 || deep[i] >= far) continue;
+            int at = i;
+            for (int steps = 0; deep[at] < far && steps < 2 * far; steps++) {
+                int x = at % width, y = at / width, best = at;
+                for (int to = 0; to < 9; to++) {
+                    int across = x + to % 3 - 1, down = y + to / 3 - 1;
+                    if (across < 0 || down < 0 || across >= width || down >= height) continue;
+                    if (deep[down * width + across] > deep[best]) best = down * width + across;
+                }
+                // The middle of something thin.
+                if (best == at) break;
+                at = best;
+            }
+            pixels[i] = was[i] & 0xFF000000 | was[at] & 0xFFFFFF;
+        }
+    }
+
     private static int apart(int a, int b) {
         return Math.max(Math.abs((a >> 16 & 255) - (b >> 16 & 255)),
                 Math.max(Math.abs((a >> 8 & 255) - (b >> 8 & 255)), Math.abs((a & 255) - (b & 255))));
@@ -264,6 +298,28 @@ final class StickerFilter {
             stays[i] = at * at * (3f - 2f * at);
         }
         return blurred(stays, width, height, Math.max(1, reach / 8));
+    }
+
+    /**
+     * How sharp the edge around each point is, from 0 to 1, at half the size: light catches on a sharp one, and would draw a
+     * line along one that was made soft.
+     */
+    static float[] sharp(int[] pixels, int width, int height) {
+        int wide = (width + 1) / 2, high = (height + 1) / 2;
+        float[] solid = new float[wide * high], empty = new float[solid.length];
+        for (int i = 0; i < solid.length; i++) {
+            solid[i] = (pixels[i / wide * 2 * width + i % wide * 2] >>> 24) / 255f;
+            empty[i] = 1f - solid[i];
+        }
+        float[] most = most(solid, wide, high, 1), least = most(empty, wide, high, 1);
+        for (int i = 0; i < most.length; i++) {
+            int x = i % wide, y = i / wide;
+            // Beyond the frame there is nothing.
+            boolean rim = x == 0 || y == 0 || x == wide - 1 || y == high - 1;
+            most[i] = clamp((most[i] - (rim ? 0f : 1f - least[i]) - 0.7f) / 0.25f);
+        }
+        int around = Math.max(1, Math.round(Math.max(wide, high) * 0.03f));
+        return blurred(most(most, wide, high, around), wide, high, Math.max(1, around / 2));
     }
 
     private static float nearer(float[] deep, int i, int width, int height, int way) {

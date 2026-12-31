@@ -30,6 +30,8 @@ final class Wares {
     private final RectF box = new RectF();
     /** Whether there is a lantern to light them. */
     boolean lit = true;
+    /** Whether jars are left empty, for {@link Liquid}. */
+    boolean dry;
 
     Wares() {
         line.setStyle(Paint.Style.STROKE);
@@ -68,6 +70,14 @@ final class Wares {
         fill.setXfermode(null);
     }
 
+    /** All of a jar's glass in black: where there can be something in it. */
+    void glass(Canvas canvas, Thing one, float w, float h) {
+        fill.setShader(null);
+        fill.setColor(0xFF000000);
+        glass(w / 2f, neck(w / 2f, one.kind), h, one.kind);
+        canvas.drawPath(path, fill);
+    }
+
     // --- Barrels -----------------------------------------------------------------------------------
 
     /** Its mouth, around the middle of its upper end. */
@@ -89,12 +99,16 @@ final class Wares {
         return clip;
     }
 
-    /** What was just painted in it, on a layer of its own, gets lost in the dark further down, and does not go through its sides. */
-    void sink(Canvas canvas, float w, float h) {
+    /**
+     * What was just painted in it, on a layer of its own, gets lost in the dark further down, and does not go through its sides.
+     *
+     * @param only whether it only gets less there, and not dark
+     */
+    void sink(Canvas canvas, float w, float h, boolean only) {
         float top = -h / 2f, side = w / 2f * MOUTH, deep = h * 0.16f;
         fill.setColor(0xFF000000);
         fill.setShader(new LinearGradient(0f, top - deep, 0f, top + h * OPEN, 0, 0xA0000000, Shader.TileMode.CLAMP));
-        fill.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP));
+        fill.setXfermode(new PorterDuffXfermode(only ? PorterDuff.Mode.DST_OUT : PorterDuff.Mode.SRC_ATOP));
         canvas.drawRect(-FAR, top - deep, FAR, top + h * OPEN, fill);
         fill.setShader(new LinearGradient(0f, top - deep * 0.5f, 0f, top, 0, 0xFF000000, Shader.TileMode.CLAMP));
         fill.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_OUT));
@@ -183,19 +197,14 @@ final class Wares {
 
     private void jar(Canvas canvas, float w, float h, int kind, float full) {
         float half = w / 2f, neck = neck(half, kind), y = h / 2f;
-        int glass = CellarArt.GLASS, glassy = CellarArt.GLASSY, filling = CellarArt.FULL;
+        int glass = CellarArt.GLASS, glassy = CellarArt.GLASSY;
         glass(half, neck, h, kind);
         shade(new LinearGradient(-half, 0f, half, 0f, new int[]{CellarArt.color(glass, 0.34f), CellarArt.color(glassy, 0.1f),
                 CellarArt.color(glassy, 0.045f), CellarArt.color(glassy, 0.11f), CellarArt.color(glass, 0.3f)},
                 new float[]{0f, 0.16f, 0.5f, 0.84f, 1f}, Shader.TileMode.CLAMP));
         canvas.drawPath(path, fill);
-        canvas.save();
-        canvas.clipPath(path);
-        shade(new LinearGradient(0f, y - h * full, 0f, y, new int[]{CellarArt.color(filling, 0.2f), CellarArt.color(filling, 0.09f), CellarArt.color(filling, 0.17f)},
-                new float[]{0f, 0.06f, 1f}, Shader.TileMode.CLAMP));
-        canvas.drawRect(-w, y - h * full, w, y, fill);
         fill.setShader(null);
-        canvas.restore();
+        if (!dry) fill(canvas, w, h, full);
 
         path.rewind();
         path.moveTo(-half * 0.56f, y - h * (kind == Thing.BOTTLE ? 0.5f : 0.68f));
@@ -222,6 +231,19 @@ final class Wares {
             fill.setColor(CellarArt.color(CellarArt.LID, 0.32f));
             canvas.drawRoundRect(box, 0.9f, 0.9f, fill);
         }
+    }
+
+    /** Up to there, inside the glass that was just painted. */
+    private void fill(Canvas canvas, float w, float h, float full) {
+        float y = h / 2f;
+        int filling = CellarArt.FULL;
+        canvas.save();
+        canvas.clipPath(path);
+        shade(new LinearGradient(0f, y - h * full, 0f, y, new int[]{CellarArt.color(filling, 0.2f), CellarArt.color(filling, 0.09f), CellarArt.color(filling, 0.17f)},
+                new float[]{0f, 0.06f, 1f}, Shader.TileMode.CLAMP));
+        canvas.drawRect(-w, y - h * full, w, y, fill);
+        fill.setShader(null);
+        canvas.restore();
     }
 
     private void glass(float half, float neck, float h, int kind) {
