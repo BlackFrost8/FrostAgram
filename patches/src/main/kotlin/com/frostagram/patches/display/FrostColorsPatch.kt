@@ -2,11 +2,14 @@ package com.frostagram.patches.display
 
 import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
+import app.morphe.patcher.extensions.InstructionExtensions.addInstructionsWithLabels
+import app.morphe.patcher.extensions.InstructionExtensions.getInstruction
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
 import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.bytecodePatch
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
+import app.morphe.patcher.util.smali.ExternalLabel
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.builder.instruction.BuilderArrayPayload
@@ -23,6 +26,7 @@ import com.android.tools.smali.dexlib2.iface.instruction.WideLiteralInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.formats.ArrayPayload
 import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
+import com.android.tools.smali.dexlib2.iface.reference.StringReference
 import com.frostagram.patches.quoicouview.params
 import com.frostagram.patches.shared.Constants.COMPATIBILITY_INSTAGRAM
 import com.frostagram.patches.shared.Constants.EXTENSION
@@ -30,6 +34,9 @@ import com.frostagram.patches.shared.Constants.EXTENSION
 private const val FROST = "Lcom/frostagram/extension/FrostColors;"
 private const val SPINNER = "Lcom/instagram/ui/widget/gradientspinner/GradientSpinner;"
 private const val THEME = "Lcom/instagram/compose/core/theme/"
+private const val CHAT_THEME = "Lcom/instagram/direct/model/DirectThreadThemeInfo;"
+private const val ILLUSTRATION = "Lcom/facebook/fbui/drawable/custom/AppRedrawableDrawable;"
+private const val ILLUSTRATIONS = "Lcom/frostagram/extension/Illustrations;"
 
 /** The colours of Instagram's Compose screens, in the order they build on each other. */
 private val BASES = listOf("${THEME}BaseColors;", "${THEME}BasePrismColors;", "${THEME}BasePrismColorsV2;")
@@ -52,6 +59,22 @@ private val BRAND_STEPS = setOf(
     0xFFD600, 0xFF7A00, 0xFE1D37, 0xFF0169, 0xFF0069, 0xD300C5, 0x7638FA, 0xF77737, 0xFFDC80, 0x833AB4, 0xE1306C,
 )
 
+/** Instagram's older blues for links, ticks and marks, and the indigo of its buttons, where code has them by themselves. */
+private val MARKS = setOf(0x0095F6, 0x3897F0)
+private const val BUTTON = 0x4A5DF9
+
+/** The blue of Meta's logos too, so it only counts where words are coloured with it. */
+private const val META = 0x0064E0
+
+/** Gradients of two steps. */
+private val PAIRS = listOf(0x6B4FBB to 0xC13584, 0xD600BC to 0xB313D6, 0xFF0069 to 0xD300C5, 0xFF0169 to 0xD300C5)
+
+/** What has to do with these ends up in a post or belongs to another app. */
+private val POSTED = Regex("InteractiveStickerColor|/creation/|/gallery/|[sS]ticker|/basel/|/barcelona/|nametag")
+
+/** More colours than this in one place are a table to pick from. */
+private const val FEW = 8
+
 private val Instruction.method get() = (this as? ReferenceInstruction)?.reference as? MethodReference
 private val Instruction.field get() = (this as? ReferenceInstruction)?.reference as? FieldReference
 
@@ -69,29 +92,49 @@ private val Instruction.color: Int?
         null
     }
 
-/** Put a colour in place of the instruction that loads one, by way of the theme. */
-private fun MutableMethod.replaceColor(index: Int, register: Int, color: Int) {
+/** Put a colour in place of the instruction that loads one, by way of the theme: [by] says as what. */
+private fun MutableMethod.replaceColor(index: Int, register: Int, color: Int, by: String = "themed") {
     implementation!!.replaceInstruction(index, BuilderInstruction31i(Opcode.CONST, register, color))
     addInstructions(
         index + 1,
         """
-            invoke-static/range { v$register .. v$register }, $TINT->themed(I)I
+            invoke-static/range { v$register .. v$register }, $TINT->$by(I)I
             move-result v$register
         """,
     )
 }
 
 /** The same where it takes two registers: a plain colour, or one packed for Compose, for this element. */
-private fun MutableMethod.replaceWideColor(index: Int, register: Int, color: Int, packed: Boolean, tone: FrostTone? = null) {
+private fun MutableMethod.replaceWideColor(
+    index: Int, register: Int, color: Int, packed: Boolean, tone: FrostTone? = null, by: String = if (packed) "packed" else "themed",
+) {
     val value = if (packed) color.toLong() shl 32 or tone.number else color.toLong() and 0xFFFFFFFFL
     implementation!!.replaceInstruction(index, BuilderInstruction51l(Opcode.CONST_WIDE, register, value))
     addInstructions(
         index + 1,
         """
-            invoke-static/range { v$register .. v${register + 1} }, $TINT->${if (packed) "packed" else "themed"}(J)J
+            invoke-static/range { v$register .. v${register + 1} }, $TINT->$by(J)J
             move-result-wide v$register
         """,
     )
+}
+
+/** Have what a method returns pass through one of FrostAgram's own. */
+private fun MutableMethod.returnBy(call: String) {
+    val returns = instructions.filter { it.opcode == Opcode.RETURN }.map { it.location.index }
+    if (returns.isEmpty()) throw PatchException("$definingClass->$name no longer returns a colour")
+    returns.reversed().forEach { at ->
+        val color = (instructions[at] as OneRegisterInstruction).registerA
+        // In its place, not before it: a jump to it has to come by here as well.
+        replaceInstruction(at, "invoke-static/range { v$color .. v$color }, $call")
+        addInstructions(
+            at + 1,
+            """
+                move-result v$color
+                return v$color
+            """,
+        )
+    }
 }
 
 /** A colour of a theme to be replaced: where, the register, by what, and what it is for. */
@@ -120,22 +163,69 @@ val frostColorsPatch = bytecodePatch(
     execute {
         // --- Pages laid out by the server ------------------------------------------------------------
 
-        ServerColorFingerprint.method.apply {
-            val returns = instructions.filter { it.opcode == Opcode.RETURN }.map { it.location.index }
-            if (returns.isEmpty()) throw PatchException("A page's colour is no longer returned")
-            returns.reversed().forEach { at ->
-                val color = (instructions[at] as OneRegisterInstruction).registerA
-                // In its place, not before it: a jump to it has to come by here as well.
-                replaceInstruction(at, "invoke-static { v$color }, $FROST->screenColor(I)I")
-                addInstructions(
-                    at + 1,
+        ServerColorFingerprint.method.returnBy("$FROST->screenColor(I)I")
+
+        // --- Chats ---------------------------------------------------------------------------------
+
+        // A chat's theme has its colours as text, and one method reads them all. Your messages, the
+        // camera in the field below them and the button that sends are drawn in the same ones.
+        val listOfColors = classDefBy(CHAT_THEME).methods.singleOrNull { it.returnType == "[I" && it.params == listOf("Ljava/util/List;") }
+            ?: throw PatchException("A chat's theme no longer has a list of colours")
+        val colorReader = listOfColors.implementation!!.instructions.mapNotNull { it.method }.singleOrNull {
+            it.returnType == "I" && it.parameterTypes.map(CharSequence::toString) == listOf("Ljava/lang/String;", "I")
+        } ?: throw PatchException("A chat's colours are no longer read from text")
+        mutableClassDefBy(colorReader.definingClass).methods.single {
+            it.name == colorReader.name && it.returnType == "I" && it.params == listOf("Ljava/lang/String;", "I")
+        }.returnBy("$FROST->chatColor(I)I")
+
+        // Without a theme they take two colours of the app's, which are the bright ones of a ring now.
+        var plainChats = 0
+        classDefForEach { cls ->
+            fun Method.isBubble() = returnType == "[I" && params == listOf("Landroid/content/Context;", CHAT_THEME, "Z") &&
+                implementation?.instructions?.any { it.method?.name == "getColor" } == true
+            if (cls.methods.none { it.isBubble() }) return@classDefForEach
+            mutableClassDefBy(cls.type).methods.filter { it.isBubble() }.forEach { method ->
+                method.addInstructionsWithLabels(
+                    0,
                     """
-                        move-result v$color
-                        return v$color
+                        if-nez p${if (AccessFlags.STATIC.isSet(method.accessFlags)) 1 else 2}, :themed
+                        invoke-static { }, $FROST->chatColors()[I
+                        move-result-object v0
+                        return-object v0
                     """,
+                    ExternalLabel("themed", method.getInstruction(0)),
                 )
+                plainChats++
             }
         }
+        if (plainChats != 1) throw PatchException("Messages are coloured in $plainChats places")
+
+        // --- Illustrations ----------------------------------------------------------------------------
+
+        // Their files only name a picture on Instagram's servers. What loads and draws it is a class of its own.
+        val pictures = mutableClassDefBy(ILLUSTRATION).methods.singleOrNull { method ->
+            "Landroid/util/AttributeSet;" in method.params && method.instructions.any { it.method?.name == "wrap" }
+        } ?: throw PatchException("Illustrations are no longer read from a file")
+        val wrap = pictures.instructions.first { it.method?.name == "wrap" }
+        val loader = pictures.instructions.mapNotNull { it.method?.returnType }.single { type ->
+            type.startsWith("L") && classDefByOrNull(type)?.superclass == "Landroid/graphics/drawable/Drawable;"
+        }
+        pictures.addInstructions(
+            wrap.location.index,
+            "invoke-static { v${(wrap as FiveRegisterInstruction).registerD}, p${pictures.params.indexOf("Landroid/util/AttributeSet;") + 1} }, " +
+                "$ILLUSTRATIONS->mark(Landroid/graphics/drawable/Drawable;Landroid/util/AttributeSet;)V",
+        )
+        val drawPicture = mutableClassDefBy(loader).methods.single { it.name == "draw" }
+        val picture = drawPicture.instructions.singleOrNull { it.opcode == Opcode.IGET_OBJECT && it.field?.type == "Landroid/graphics/Bitmap;" }
+            ?: throw PatchException("Illustrations are drawn in another way")
+        val pictureIn = (picture as TwoRegisterInstruction).registerA
+        drawPicture.addInstructions(
+            picture.location.index + 1,
+            """
+                invoke-static { p0, v$pictureIn }, $ILLUSTRATIONS->themed(Landroid/graphics/drawable/Drawable;Landroid/graphics/Bitmap;)Landroid/graphics/Bitmap;
+                move-result-object v$pictureIn
+            """,
+        )
 
         // --- Story rings ---------------------------------------------------------------------------
 
@@ -219,7 +309,7 @@ val frostColorsPatch = bytecodePatch(
                                 BuilderArrayPayload(4, instruction.colors().map { FrostPalette.brand(it!!)!! as Number }),
                             )
                         } else if (single) {
-                            val color = instruction.color?.let { FrostPalette.brand(it) } ?: continue
+                            val color = instruction.color?.let { FrostPalette.step(it) } ?: continue
                             val register = (instruction as OneRegisterInstruction).registerA
                             if (instruction.opcode.setsWideRegister()) method.replaceWideColor(index, register, color, packed = false)
                             else method.replaceColor(index, register, color)
@@ -233,6 +323,78 @@ val frostColorsPatch = bytecodePatch(
             throw PatchException("Story ring colours are read in $viewReaders and $composeReaders places")
         }
         if (gradients == 0) throw PatchException("Instagram has no gradients in code")
+
+        // --- Single colours written into the code -------------------------------------------------------
+
+        var marks = 0
+        var pairs = 0
+        var texts = 0
+        classDefForEach classes@{ cls ->
+            if (cls.type.startsWith(THEME) || cls.type.startsWith("Lcom/frostagram/")) return@classes
+            // What to put in place of which colour, and as what, for a method that has any.
+            fun Method.leftovers(): Map<Int, Pair<Int, String>> {
+                val code = implementation?.instructions ?: return emptyMap()
+                val all = code.mapNotNullTo(mutableSetOf()) { it.color?.and(0xFFFFFF) }
+                if (all.isEmpty() || all.size > FEW || returnType == "I" && all.size > FEW / 2) return emptyMap()
+                // One with green in it is a rainbow.
+                if (all.any { FrostPalette.isGreen(it) }) return emptyMap()
+                val out = mutableMapOf<Int, Pair<Int, String>>()
+                MARKS.filter { it in all }.forEach { out[it] = FrostPalette.BRIGHT to "link" }
+                if (BUTTON in all) out[BUTTON] = FrostPalette.DEEP to "button"
+                if (META in all && (params == listOf("Landroid/text/TextPaint;") ||
+                        code.any { it.method?.definingClass == "Landroid/text/style/ForegroundColorSpan;" })
+                ) out[META] = FrostPalette.BRIGHT to "link"
+                PAIRS.filter { it.first in all && it.second in all }.flatMap { it.toList() }
+                    .forEach { out[it] = FrostPalette.brand(0xFF000000.toInt() or it)!! to "themed" }
+                return out
+            }
+            // The same as text, read right after it.
+            fun Method.brandTexts() = implementation?.instructions?.toList()?.let { code ->
+                code.indices.filter { at ->
+                    val text = ((code[at] as? ReferenceInstruction)?.reference as? StringReference)?.string ?: return@filter false
+                    text.length == 7 && text[0] == '#' && code.getOrNull(at + 1)?.isParseColor() == true &&
+                        text.drop(1).toIntOrNull(16)?.let { FrostPalette.brand(0xFF000000.toInt() or it) } != null
+                }
+            }.orEmpty()
+
+            val found = cls.methods.filter { it.leftovers().isNotEmpty() }
+            val read = cls.methods.filter { method ->
+                val at = method.brandTexts()
+                at.isNotEmpty() && method.implementation!!.instructions.toList().let { code ->
+                    at.any { FrostPalette.isPink(0xFF000000.toInt() or (((code[it] as ReferenceInstruction).reference as StringReference).string.drop(1).toInt(16))) }
+                }
+            }
+            if (found.isEmpty() && read.isEmpty()) return@classes
+            val isPosted = cls.fields.any { it.type == "Landroid/text/Layout\$Alignment;" || POSTED.containsMatchIn(it.type) } ||
+                cls.methods.any { method ->
+                    method.params.any { POSTED.containsMatchIn(it) } || method.implementation?.instructions?.any {
+                        (it as? ReferenceInstruction)?.reference?.toString()?.let(POSTED::containsMatchIn) == true
+                    } == true
+                }
+            if (isPosted) return@classes
+            for (method in mutableClassDefBy(cls.type).methods) {
+                fun Method.isIn(list: List<Method>) = list.any { it.name == name && it.params == params && it.returnType == returnType }
+                if (method.isIn(read)) {
+                    method.brandTexts().forEach { at ->
+                        val color = (method.getInstruction(at + 1) as FiveRegisterInstruction).registerC
+                        method.replaceInstruction(at + 1, "invoke-static { v$color }, $FROST->ringColor(Ljava/lang/String;)I")
+                    }
+                    texts++
+                }
+                if (!method.isIn(found)) continue
+                val leftovers = method.leftovers()
+                for ((index, instruction) in method.instructions.toList().withIndex().reversed()) {
+                    val (color, by) = instruction.color?.let { leftovers[it and 0xFFFFFF] } ?: continue
+                    val register = (instruction as OneRegisterInstruction).registerA
+                    if (instruction.opcode.setsWideRegister()) method.replaceWideColor(index, register, color, packed = false, by = by)
+                    else method.replaceColor(index, register, color, by)
+                }
+                if (leftovers.values.any { it.second != "themed" }) marks++ else pairs++
+            }
+        }
+        if (marks < 5 || pairs == 0 || texts == 0) {
+            throw PatchException("Instagram's code has other colours ($marks marks, $pairs pairs, $texts texts)")
+        }
 
         // --- Compose theme --------------------------------------------------------------------------------
 

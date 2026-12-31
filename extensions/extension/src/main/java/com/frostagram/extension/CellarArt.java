@@ -1,9 +1,12 @@
 package com.frostagram.extension;
 
 import android.graphics.Bitmap;
+import android.graphics.BitmapShader;
 import android.graphics.Canvas;
 import android.graphics.ColorMatrixColorFilter;
+import android.graphics.ComposeShader;
 import android.graphics.LinearGradient;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PorterDuff;
@@ -16,22 +19,38 @@ import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.function.Predicate;
 
 /**
- * The cellar of {@link CellarScene}: a stone vault with glass jars on its shelves, a barrel and a
- * lantern. With more room it gets a second shelf, a second barrel and a floor of flagstones that
- * comes towards the viewer. Everything is see-through and most of it only shows by the light it
+ * The cellar of {@link CellarScene}: a stone vault with glass jars on two shelves, two barrels, a lantern, and a floor
+ * of flagstones that comes towards the viewer. There is only this one drawing of it. With less room all of it is smaller, and
+ * less of its floor is in sight ({@link #scale}), so that it can go from one size to any other without a change in it. Everything is see-through and most of it only shows by the light it
  * catches, so the frost behind it stays in sight. What stands in it is painted from the back to the front
  * ({@link Cellar#order}), jars and barrels by {@link Wares}. What stands still is painted once, into a picture; a frame
  * only adds the lights, the lantern and the mist. Without the cellar only the stickers are left, where they would be
- * in it. All measures are in dp.
+ * in it. All measures are in dp of the drawing.
  */
 final class CellarArt {
 
-    /** How many jars fit on one shelf in a small vault, on each of two, and on the ground. */
-    private static final int ONE_SHELF = 6, TWO_SHELVES = 7, GROUND = 4;
+    private static final float WALL = 15f, TOP = 14f;
+    /** How wide and how high the drawing is, and where the ground is in it. */
+    static final float WIDE = 384f, HIGH = 516f;
+    private static final float GROUND = 377f;
+    /** How much of the room that is gone the vault itself gives up. The rest is the floor's. */
+    private static final float GIVES = 0.54f;
+    /** Over how much of a frame it gets lost towards the lower end, at least. */
+    private static final float LOST = 28f;
+
+    /** How many jars stand on each shelf and on the ground, and the number of the first one. */
+    private static final int ON_SHELF = 7, ON_GROUND = 4, FIRST = 3;
+    /** How far the light of a jar gets that has a chat in it, for how wide it is, and how little of it there is. */
+    private static final float TAKEN_REACH = 1.9f, TAKEN_GLOW = 0.04f;
+    /** How long it takes for that to come or go, in seconds. */
+    private static final float LIGHTS_UP = 0.6f;
+    /** How far from its middle a jar can be tapped, at least. */
+    private static final float FINGER = 14f;
 
     /** Pale stone, wood, ice and glass; the accent is left to the light. */
     static int STONE, WOOD, ICICLE, IRON, LIGHT;
@@ -86,16 +105,14 @@ final class CellarArt {
         RIM = only(LIGHT);
     }
 
-    private static final float WALL = 15f, TOP = 14f;
-
     /** Width, height and shape of what goes on a shelf: 0 a jar, 1 a round one with a cloth, 2 a bottle. */
     private static final float[][] KINDS = {{13f, 19f, 0}, {15f, 14f, 1}, {10.5f, 25f, 2}, {14f, 21f, 0}, {17f, 16f, 1},
             {9.5f, 22f, 2}, {13f, 17f, 0}, {15.5f, 20f, 1}, {11f, 27f, 2}, {14f, 15f, 0}};
 
     /** How high a barrel is, and the second one next to it. */
     private static final float BARREL = 36f, SECOND = 0.8f;
-    /** A shelf this little above something's foot still holds it, and how much of one has to be free in a low vault. */
-    private static final float NEAR = 0.04f, CROWDED = 0.3f;
+    /** A shelf this little above something's foot still holds it. */
+    private static final float NEAR = 0.04f;
     /** From how far under its rim on something that is let down over a barrel goes into it, and how far over it that comes out. */
     private static final float ENTERS = 0.12f, LEAVES = -0.15f;
     /** How much of it can be under the rim, so that what is in a barrel can always be seen. */
@@ -103,13 +120,19 @@ final class CellarArt {
     /** One that leans more than this is not for things to be let down into. */
     private static final float LEANS = 35f;
 
-    private final float width, height, density;
+    private final float width = WIDE, height = HIGH;
+    /** The pixels of one of the page's dp, and of one of its own in the pictures it is made of. */
+    private final float dp, density;
     private final float middle, left, right, bottom, archWidth, inside, lanternY;
-    private final boolean built, two, lit;
+    private final boolean built, lit;
     private final Arch arch;
-    /** How much bigger than a small one it is, up to 1, how big the things in it are, and how far the light gets. */
-    private final float grown, size, reach;
+    /** How big the things in it are, and how far the light gets. */
+    private final float size, reach;
     private final Bitmap still, lantern;
+    /** The same as {@link #still}, and how much of it shows in a frame this high: all of it down to a point, and nothing at the lower end. */
+    private final Shader stones;
+    private Shader veil;
+    private float veiled, full, dim, gone;
     /** While one is being moved: what is behind it, what is in front of it, and what that hides. */
     private Bitmap behind, before, hides;
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), line = new Paint(Paint.ANTI_ALIAS_FLAG),
@@ -123,6 +146,9 @@ final class CellarArt {
     /** That, in the order it is painted: a barrel with something in it comes twice. */
     private final List<Step> steps = new ArrayList<>();
     private final List<Glow> glows = new ArrayList<>();
+    /** The jars with a chat in them: only those have light in them. Null for all of them. */
+    private Set<Integer> taken;
+    private float drawn;
     private final Item held;
     /** What moves with the phone, or null when nothing does, and what is in the jars then. */
     private final Sway sway;
@@ -143,6 +169,8 @@ final class CellarArt {
         final Thing jar;
         final boolean moves;
         float x, y, wide;
+        /** How much of it there is for now, from 0 to 1; less than that before it was drawn. */
+        float lit = -1f;
 
         Glow(Thing jar, boolean moves) {
             this.jar = jar;
@@ -153,43 +181,39 @@ final class CellarArt {
     private int seed = 11;
 
     /**
-     * @param resting how many jars there are, unless the user has put up their own
+     * @param dp the pixels of a dp there
+     * @param high how high it will be, in those: its pictures are as fine as that needs
      * @param order what is in it, from the back to the front
      * @param held one of those that is being moved, or null
      * @param built whether there is a cellar, or only stickers
      * @param lit whether that has its lantern
      */
-    CellarArt(int widthPx, int heightPx, float density, int resting, List<Item> order, Item held, boolean built, boolean lit) {
-        this(widthPx, heightPx, density, resting, order, held, built, lit, null);
+    CellarArt(float dp, float high, List<Item> order, Item held, boolean built, boolean lit) {
+        this(dp, high, order, held, built, lit, null);
     }
 
     /** @param sway what moves the lantern and what is in the jars, or null */
-    CellarArt(int widthPx, int heightPx, float density, int resting, List<Item> order, Item held, boolean built, boolean lit, Sway sway) {
+    CellarArt(float dp, float high, List<Item> order, Item held, boolean built, boolean lit, Sway sway) {
         this.sway = built && held == null ? sway : null;
         wares.dry = this.sway != null;
-        this.density = density;
         this.held = held;
         this.built = built;
+        this.dp = dp;
+        density = dp * zoom(high);
         this.lit = built && lit;
         wares.lit = lit;
-        width = widthPx / density;
-        height = heightPx / density;
         middle = width / 2f;
-        grown = Math.max(0f, Math.min(1f, (height - 240f) / 260f));
-        bottom = height - 12f - Math.max(0f, height - 240f) * 0.46f;
-        left = 12f + 14f * grown + WALL;
+        bottom = GROUND;
+        left = 26f + WALL;
         right = width - left;
         archWidth = middle - left;
         float archHeight = Math.min((bottom - TOP) * 0.54f - WALL, archWidth * 1.02f);
         arch = new Arch(left, right, bottom, TOP + WALL + archHeight, archHeight);
         inside = bottom - TOP - WALL;
-        float[] shelves = inside < 280f ? new float[]{0.63f} : new float[]{0.47f, 0.735f};
-        for (int i = 0; i < shelves.length; i++) shelves[i] = TOP + WALL + inside * shelves[i];
-        two = shelves.length == 2;
         lanternY = TOP + WALL + inside * 0.23f;
         reach = 70f * Math.max(1f, inside / 230f);
-        // A low vault has smaller things in it.
-        size = Math.min(two ? 1.55f : 1.3f, (bottom - shelves[shelves.length - 1] - 6f) / 42f);
+        size = 1.55f;
+        int widthPx = Math.round(width * density), heightPx = Math.round(height * density);
         line.setStyle(Paint.Style.STROKE);
         line.setStrokeCap(Paint.Cap.ROUND);
         still = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888);
@@ -205,11 +229,11 @@ final class CellarArt {
         for (Item one : order) bare &= !built || one instanceof Sticker;
         canvas.save();
         if (bare) canvas.clipRect(0f, 0f, 0f, 0f);
-        for (float shelf : shelves) shelf(canvas, shelf);
+        for (float shelf : new float[]{Item.UPPER, Item.LOWER}) shelf(canvas, TOP + WALL + inside * shelf);
         canvas.restore();
-        furnish(order, resting);
+        furnish(order);
         plan();
-        if (built && grown > 0f) floor(canvas);
+        if (built) floor(canvas);
         out.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_OUT));
         if (held == null) {
             // On a layer of its own: what hides something takes it out of that, and leaves the wall.
@@ -230,12 +254,16 @@ final class CellarArt {
             }
             snow(front);
         }
-        fade(canvas);
+        sides(canvas);
         for (int i = 0; this.sway != null && i < steps.size(); i++) pour(i);
         lantern = this.lit ? lantern() : null;
         fill.setShader(null);
 
         picture.setAlpha(Math.round(255f * SHOWS));
+        stones = new BitmapShader(still, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+        Matrix own = new Matrix();
+        own.setScale(1f / density, 1f / density);
+        stones.setLocalMatrix(own);
         glow.setShader(halo(LIGHT));
         inJars.setShader(halo(FULL));
         mist.setShader(new RadialGradient(0f, 0f, 1f, color(MIST, 0.1f), color(MIST, 0f), Shader.TileMode.CLAMP));
@@ -243,29 +271,64 @@ final class CellarArt {
 
     // --- A frame -----------------------------------------------------------------------
 
-    /** Paint it as it looks this many seconds in. */
-    void draw(Canvas canvas, float now) {
-        canvas.drawBitmap(still, 0f, 0f, picture);
+    /**
+     * How big all of it is with this much room from top to bottom, next to {@link #HIGH}. What there is less of the vault and
+     * the floor share, always in the same way: moving from one height to another is one even motion. In a very low frame its
+     * ground is under the lower end.
+     */
+    static float scale(float high) {
+        return 1f + GIVES * (high - HIGH) / (GROUND - TOP);
+    }
+
+    /** The same for this one: stickers alone stay in sight. */
+    private float zoom(float high) {
+        return built ? scale(high) : Math.min(scale(high), (high - 12f - TOP) / (GROUND - TOP));
+    }
+
+    /**
+     * Paint it as it looks this many seconds in.
+     *
+     * @param wide how wide the frame is that it is in the middle of, in pixels
+     * @param high and how high, which is how big it is
+     */
+    void draw(Canvas canvas, float now, float wide, float high) {
+        float zoom = zoom(high / dp), own = density / dp;
+        // At the size it was painted for each of its pixels is one of the screen's.
+        boolean sharp = Math.abs(zoom - own) < 0.0003f;
+        if (sharp) zoom = own;
+        float start = TOP - TOP / zoom, end = start + high / dp / zoom, x = wide / 2f - middle * zoom * dp, y = TOP * dp * (1f - zoom);
+        veil(high / dp, zoom);
+        canvas.save();
+        canvas.translate(sharp ? Math.round(x) : x, sharp ? Math.round(y) : y);
+        canvas.scale(zoom * dp, zoom * dp);
+        canvas.clipRect(0f, start, width, end);
+        canvas.drawRect(0f, Math.max(0f, start), width, Math.min(height, end), picture);
         if (held != null) {
-            canvas.saveLayerAlpha(0f, 0f, still.getWidth(), still.getHeight(), Math.round(255f * SHOWS));
-            canvas.drawBitmap(behind, 0f, 0f, null);
-            canvas.save();
-            canvas.scale(density, density);
+            canvas.saveLayerAlpha(0f, 0f, width, height, Math.round(255f * SHOWS));
+            layer(canvas, behind, null);
             for (Step step : steps) if (isHeld(step)) paint(canvas, step, null);
-            canvas.restore();
-            canvas.drawBitmap(hides, 0f, 0f, out);
-            canvas.drawBitmap(before, 0f, 0f, null);
-            canvas.save();
-            canvas.scale(density, density);
-            fade(canvas);
-            canvas.restore();
+            layer(canvas, hides, out);
+            layer(canvas, before, null);
+            sides(canvas);
+            if (built) {
+                shade(veil);
+                fill.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
+                canvas.drawRect(0f, 0f, width, height, fill);
+                fill.setXfermode(null);
+                fill.setShader(null);
+            }
             canvas.restore();
         }
-        canvas.save();
-        canvas.scale(density, density);
-        for (Liquid one : liquids) one.draw(canvas, sway);
+        for (Liquid one : liquids) one.draw(canvas, sway, shown(one.y));
+        // Time stands still without animations.
+        float step = now == drawn ? 1f : Math.max(0f, Math.min(1f, (now - drawn) / LIGHTS_UP));
+        drawn = now;
         for (int i = 0; i < glows.size(); i++) {
             Glow one = glows.get(i);
+            boolean light = taken == null || taken.contains(one.jar.id);
+            if (one.lit < 0f) one.lit = light ? 1f : 0f;
+            else one.lit = light ? Math.min(1f, one.lit + step) : Math.max(0f, one.lit - step);
+            if (one.lit == 0f) continue;
             float beat = 0.5f + 0.5f * (float) Math.sin(now * (0.55f + i * 37 % 11 * 0.045f) + i * 2.4f);
             if (one.moves) {
                 place(one);
@@ -274,8 +337,10 @@ final class CellarArt {
                 float[] in = barrel == null ? null : pose(barrel);
                 if (in != null && inside(barrel, in, one.x, one.y)[1] > -in[3] / 2f) continue;
             }
-            glow(canvas, inJars, one.x, one.y, one.wide * 0.85f, 0.12f + 0.3f * beat);
-            fill.setColor(color(SPARK, 0.2f + 0.55f * beat));
+            float shows = one.lit * shown(one.y);
+            glow(canvas, inJars, one.x, one.y, one.wide * TAKEN_REACH, TAKEN_GLOW * shows);
+            glow(canvas, inJars, one.x, one.y, one.wide * 0.85f, (0.2f + 0.2f * beat) * shows);
+            fill.setColor(color(SPARK, (0.4f + 0.35f * beat) * shows));
             canvas.drawCircle(one.x, one.y, 0.8f * size, fill);
         }
         if (lit) {
@@ -287,10 +352,11 @@ final class CellarArt {
             canvas.drawBitmap(lantern, middle * density - lantern.getWidth() / 2f, hook * density, picture);
             canvas.restore();
         }
+        mist.setAlpha(Math.round(255f * Math.min(1f, shown(bottom) / 0.88f)));
         for (int i = 0; built && i < 3; i++) {
             canvas.save();
             canvas.translate(middle + (i - 1) * width * 0.24f + (float) Math.sin(now * 0.13f + i * 2) * 14f, bottom - 1f + i % 2 * 2f);
-            canvas.scale(width * 0.28f, 9f + 7f * grown);
+            canvas.scale(width * 0.28f, 16f);
             canvas.drawRect(-1f, -1f, 1f, 1f, mist);
             canvas.restore();
         }
@@ -307,20 +373,46 @@ final class CellarArt {
         return canvas;
     }
 
-    /** Nothing ends all at once: it gets lost towards the ground. */
-    private void fade(Canvas canvas) {
-        if (!built) return;
-        shade(new LinearGradient(0f, 0f, 0f, height, new int[]{0xFF000000, 0xFF000000, color(0, 0.72f + 0.2f * grown), color(0, 0.12f * (1f - grown))},
-                new float[]{0f, 0.55f, Math.max(0.56f, (bottom - 6f) / height), 1f}, Shader.TileMode.CLAMP));
-        fill.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
-        canvas.drawRect(0f, 0f, width, height, fill);
-        if (grown > 0f) {
-            // The floor to both sides as well: it may be on a page that is wider.
-            float side = FLOOR_FADES / width;
-            shade(new LinearGradient(0f, 0f, width, 0f, new int[]{0, 0xFF000000, 0xFF000000, 0},
-                    new float[]{0f, side, 1f - side, 1f}, Shader.TileMode.CLAMP));
-            canvas.drawRect(0f, bottom + 2f, width, height, fill);
+    /** Lay one of the pictures it is made of over it. */
+    private void layer(Canvas canvas, Bitmap one, Paint how) {
+        canvas.save();
+        canvas.scale(1f / density, 1f / density);
+        canvas.drawBitmap(one, 0f, 0f, how);
+        canvas.restore();
+    }
+
+    /** Nothing ends all at once: in a frame this high it gets lost towards the lower end of that. */
+    private void veil(float high, float zoom) {
+        if (high == veiled) return;
+        veiled = high;
+        if (!built) {
+            picture.setShader(stones);
+            return;
         }
+        float start = TOP - TOP / zoom;
+        full = start + 0.55f * high / zoom;
+        dim = Math.min(bottom - 6f, start + (high - LOST) / zoom);
+        gone = Math.min(height, start + high / zoom);
+        veil = new LinearGradient(0f, full, 0f, gone, new int[]{0xFF000000, color(0, DIM), 0}, new float[]{0f, (dim - full) / (gone - full), 1f},
+                Shader.TileMode.CLAMP);
+        picture.setShader(new ComposeShader(stones, veil, PorterDuff.Mode.DST_IN));
+    }
+
+    private static final float DIM = 0.92f;
+
+    /** How much of something at this height is left of that, from 0 to 1. */
+    private float shown(float y) {
+        if (!built || y <= full) return 1f;
+        return y < dim ? 1f - (1f - DIM) * (y - full) / (dim - full) : Math.max(0f, DIM * (gone - y) / (gone - dim));
+    }
+
+    /** The floor gets lost to both sides as well: it may be on a page that is wider. */
+    private void sides(Canvas canvas) {
+        if (!built) return;
+        float side = FLOOR_FADES / width;
+        shade(new LinearGradient(0f, 0f, width, 0f, new int[]{0, 0xFF000000, 0xFF000000, 0}, new float[]{0f, side, 1f - side, 1f}, Shader.TileMode.CLAMP));
+        fill.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
+        canvas.drawRect(0f, bottom + 2f, width, height, fill);
         fill.setXfermode(null);
         fill.setShader(null);
     }
@@ -491,22 +583,20 @@ final class CellarArt {
     // --- What stands in it ------------------------------------------------------------------
 
     /** Find a place for each barrel and jar that has none of its own. */
-    private void furnish(List<Item> order, int resting) {
-        int perShelf = two ? TWO_SHELVES : ONE_SHELF, shape = 0;
-        int[] rows = two ? CellarScene.shelves(resting, perShelf, perShelf, GROUND) : CellarScene.shelves(resting, perShelf, GROUND);
-        float barrel = left + 8f + 16f * size, ground = barrel + 17f * size + 10f;
-        if (two) ground += 32f * size - 2f;
+    private void furnish(List<Item> order) {
+        seed = 29;
+        float barrel = left + 8f + 16f * size, ground = barrel + 49f * size + 8f;
         List<Item> jars = new ArrayList<>();
-        for (int i = 0; i < rows.length; i++) {
-            boolean last = i == rows.length - 1;
-            float from = last ? ground : left + 10f, slot = ((last ? right - 8f : right - 10f) - from) / Math.max(1, rows[i]);
-            for (int j = 0; j < rows[i]; j++) {
-                float[] kind = KINDS[((last && two ? 16 : shape) + j) % KINDS.length];
+        for (int i = 0; i < 3; i++) {
+            boolean last = i == 2;
+            int many = last ? ON_GROUND : ON_SHELF;
+            float from = last ? ground : left + 10f, slot = ((last ? right - 8f : right - 10f) - from) / many;
+            for (int j = 0; j < many; j++) {
+                float[] kind = KINDS[((last ? 16 : i * ON_SHELF) + j) % KINDS.length];
                 float x = from + slot * (j + 0.5f) + shake() * 2.5f;
-                jars.add(new Thing(3 + jars.size(), (int) kind[2], (x - middle) / archWidth, last ? 1f : !two || i > 0 ? Item.LOWER : Item.UPPER,
+                jars.add(new Thing(FIRST + i * ON_SHELF + j, (int) kind[2], (x - middle) / archWidth, last ? 1f : i == 0 ? Item.UPPER : Item.LOWER,
                         kind[1], kind[0] / kind[1], 0.3f + random() * 0.35f));
             }
-            shape += perShelf;
         }
         boolean automatic = false;
         for (Item one : order) automatic |= one instanceof Thing && ((Thing) one).kind == Thing.JARS;
@@ -520,11 +610,10 @@ final class CellarArt {
                 for (Item jar : jars) stand(jar, one);
             } else if (thing.id == 1) {
                 stand(new Thing(1, Thing.BARREL, (barrel - middle) / archWidth, 1f, BARREL, thing.wide, 0f), one);
-            } else if (two) {
+            } else {
                 stand(new Thing(2, Thing.BARREL, (barrel + 32f * size - middle) / archWidth, 1f, BARREL * SECOND, thing.wide, 0f), one);
             }
         }
-        if (!two && !automatic) clear();
     }
 
     private void stand(Item made, Item instead) {
@@ -533,32 +622,12 @@ final class CellarArt {
         stands.put(made, instead);
     }
 
-    /** A low vault has only one shelf for what is on two, and less of a floor: what does not fit is not there. */
-    private void clear() {
-        List<Item> stay = new ArrayList<>();
-        for (int first = 1; first >= 0; first--) {
-            for (Item one : items) {
-                if (!(one instanceof Thing) || one.in != 0 || first == 1 != isFull(one)) continue;
-                float[] is = pose(one);
-                boolean fits = true;
-                for (Item other : stay) {
-                    float[] at = pose(other);
-                    float shared = Math.min(is[0] + is[2] / 2f, at[0] + at[2] / 2f) - Math.max(is[0] - is[2] / 2f, at[0] - at[2] / 2f);
-                    fits &= Math.abs(is[1] + is[3] / 2f - at[1] - at[3] / 2f) > 6f || shared < CROWDED * Math.min(is[2], at[2]);
-                }
-                // A barrel with something in it stays, or that would be gone as well.
-                if (fits || first == 1) stay.add(one);
-            }
-        }
-        items.removeIf(one -> one instanceof Thing && one.in == 0 && !stay.contains(one));
-    }
-
     private boolean isFull(Item barrel) {
         for (Item one : items) if (one.in != 0 && barrelOf(one) == barrel) return true;
         return false;
     }
 
-    /** The barrel it is in, or null. In a low vault the second one may be missing: then it is the first. */
+    /** The barrel it is in, or null. That one may be gone: then it is the first. */
     private Thing barrelOf(Item one) {
         if (one.in == 0) return null;
         Thing first = null;
@@ -657,7 +726,7 @@ final class CellarArt {
         }
         Thing barrel = barrelOf(one);
         if (barrel == null) {
-            float foot = TOP + WALL + inside * one.level(two);
+            float foot = TOP + WALL + inside * one.y;
             return new float[]{middle + one.x * archWidth, foot + stands(one) - rise(one, w, h), w, h, one.turn};
         }
         float[] in = pose(barrel), from = turned(one.x * in[2] / 2f * Wares.MOUTH, (Math.min(one.y, SUNK * h / in[3]) - 0.5f) * in[3] - h / 2f, in[4]);
@@ -674,6 +743,61 @@ final class CellarArt {
         if (one instanceof Sticker || one.turn == 0f) return h / 2f;
         double turn = Math.toRadians(one.turn);
         return (float) (Math.abs(Math.cos(turn)) * h + Math.abs(Math.sin(turn)) * w) / 2f;
+    }
+
+    /** Where the vault itself is in a frame, from its arch down to the ground. What is in it keeps its place in there at any size. */
+    void room(RectF frame, RectF out) {
+        float zoom = zoom(frame.height() / dp) * dp, side = archWidth * zoom, top = frame.top + TOP * dp;
+        out.set(frame.centerX() - side, top + WALL * zoom, frame.centerX() + side, top + (bottom - TOP) * zoom);
+    }
+
+    /** Which point of the drawing is at this one of a frame. */
+    float[] at(RectF frame, float x, float y) {
+        float zoom = zoom(frame.height() / dp) * dp;
+        return new float[]{middle + (x - frame.centerX()) / zoom, TOP + (y - frame.top - TOP * dp) / zoom};
+    }
+
+    /** The numbers of the jars that are here. */
+    List<Integer> jars() {
+        List<Integer> all = new ArrayList<>();
+        for (Item one : items) if (built && one instanceof Thing && !((Thing) one).isBarrel()) all.add(((Thing) one).id);
+        return all;
+    }
+
+    /** Where in the vault this jar is, from 0 to 1 across and down, or null if it is not here. */
+    float[] jar(int number) {
+        for (Item one : items) {
+            if (!built || !(one instanceof Thing) || ((Thing) one).isBarrel() || ((Thing) one).id != number) continue;
+            float[] spot = pose(one);
+            return new float[]{(spot[0] - left) / (right - left), (spot[1] - TOP - WALL) / inside};
+        }
+        return null;
+    }
+
+    /** The number of the jar at this point of a frame, or 0. What stands in front of one covers it. */
+    int jarAt(RectF frame, float pageX, float pageY) {
+        float[] at = at(frame, pageX, pageY);
+        float x = at[0], y = at[1], finger = FINGER / zoom(frame.height() / dp);
+        int found = 0;
+        float least = Float.MAX_VALUE;
+        for (int i = steps.size() - 1; i >= 0; i--) {
+            Step step = steps.get(i);
+            if (!(step.item instanceof Thing) || ((Thing) step.item).isBarrel()) {
+                if (found == 0 && step.part != Wares.BACK && hides(step, x, y)) return 0;
+                continue;
+            }
+            float[] spot = pose(step.item), in = inside(step.item, spot, x, y);
+            float across = Math.abs(in[0]), down = Math.abs(in[1]);
+            if (across > Math.max(finger, spot[2] / 2f + 2f) || down > Math.max(finger, spot[3] / 2f + 4f) || across + down >= least) continue;
+            least = across + down;
+            found = ((Thing) step.item).id;
+        }
+        return found;
+    }
+
+    /** The jars that have light in them. All others are only glass. */
+    void lightUp(Set<Integer> jars) {
+        taken = jars;
     }
 
     /** All that are at this point, the one in front first. */
@@ -973,7 +1097,7 @@ final class CellarArt {
             paint(canvas, step, null);
             canvas.restore();
         }
-        fade(canvas);
+        sides(canvas);
         liquids.add(new Liquid((Thing) one, spot, new RectF(x / density, y / density, (x + window.getWidth()) / density, (y + window.getHeight()) / density), window, liquids.size()));
     }
 

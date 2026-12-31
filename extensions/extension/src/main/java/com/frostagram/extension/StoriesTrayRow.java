@@ -71,6 +71,10 @@ public final class StoriesTrayRow {
     /** The row's view: a frame the stories tray is placed in, with a thin line under it. */
     static final class Host extends FrameLayout {
         private static final int EDGE_DP = 16, SLIDE_MS = 340;
+        /** How much higher the pictures are than Instagram has them, and the line under the names, and under a picture without one. */
+        private static final int UP_DP = 10, NAMES_DP = 3, UNDER_DP = 4;
+        /** How high the last row was: the next one is as high from the start. */
+        private static int sHigh;
         /** A grey for a dark page and a light one. */
         private static final int LINE = 0x4D7D9AA2;
         private final Paint line = new Paint();
@@ -78,6 +82,8 @@ public final class StoriesTrayRow {
         /** How far to the right the pictures are, and where they are going. */
         private float shift;
         private int goal;
+        /** How high the row is, and how high it is going to be; 0 when that is not known yet. */
+        private int high = sHigh, tall = sHigh;
         private boolean placed;
         private ValueAnimator slide;
         private String ownName;
@@ -99,9 +105,27 @@ public final class StoriesTrayRow {
             return null;
         }
 
+        /** The pictures are higher up than in Instagram's row, and what is free at its end is the chats'. */
+        @Override
+        protected void onMeasure(int width, int height) {
+            super.onMeasure(width, height);
+            if (getChildCount() == 0 || getMeasuredHeight() == 0) return;
+            int full = getMeasuredHeight();
+            setMeasuredDimension(getMeasuredWidth(), high > 0 ? Math.min(high, full) : high(full, 0, dp(UP_DP), dp(NAMES_DP), dp(UNDER_DP), false));
+        }
+
+        private int dp(int value) {
+            return Settings.dp(getContext(), value);
+        }
+
+        /** How much lower than now the row is going to end. What is under the list goes there right away. */
+        int yetToGrow() {
+            return tall == 0 || getHeight() == 0 || getChildCount() == 0 ? 0 : tall - getHeight();
+        }
+
         /**
          * Your own story is in the middle, over the cellar, while nobody else's is there, and slides
-         * to the left once somebody's is. Called before every frame.
+         * to the left once somebody's is. The row is lower without a name in it. Called before every frame.
          */
         void balance() {
             ViewGroup tray = tray();
@@ -112,25 +136,64 @@ public final class StoriesTrayRow {
                 left = Math.min(left, tray.getChildAt(i).getLeft());
                 right = Math.max(right, tray.getChildAt(i).getRight());
             }
-            int others = QuietStories.othersCount(), next = shift(others, pictures, getWidth(), left, right, goal);
-            if (next != goal) {
+            int others = QuietStories.othersCount(), next = shift(others, pictures, getWidth(), left, right, goal), ends = tall;
+            int full = getChildAt(0).getHeight();
+            if (others >= 0 && pictures > 0 && full > 0) {
+                boolean alone = others == 0 && pictures == 1 && !nameless.isEmpty();
+                ends = high(full, alone ? foot(tray.getChildAt(0)) : 0, dp(UP_DP), dp(NAMES_DP), dp(UNDER_DP), alone);
+            }
+            if (next != goal || ends != tall) {
                 goal = next;
+                sHigh = tall = ends;
                 if (slide != null) slide.cancel();
                 // Where they belong at first is no movement.
-                if (placed && ValueAnimator.areAnimatorsEnabled()) {
-                    slide = ValueAnimator.ofFloat(shift, goal).setDuration(SLIDE_MS);
+                if (placed && high > 0 && ValueAnimator.areAnimatorsEnabled()) {
+                    float wasAt = shift;
+                    int was = high;
+                    slide = ValueAnimator.ofFloat(0f, 1f).setDuration(SLIDE_MS);
                     slide.setInterpolator(new DecelerateInterpolator(2f));
                     slide.addUpdateListener(at -> {
-                        shift = (float) at.getAnimatedValue();
+                        float way = (float) at.getAnimatedValue();
+                        shift = wasAt + (goal - wasAt) * way;
+                        end(Math.round(was + (tall - was) * way));
                         invalidate();
                     });
                     slide.start();
                 } else {
                     shift = goal;
+                    end(tall);
                 }
             }
             placed |= others >= 0 && pictures > 0;
-            if (getChildAt(0).getTranslationX() != shift) getChildAt(0).setTranslationX(shift);
+            View all = getChildAt(0);
+            if (all.getTranslationX() != shift) all.setTranslationX(shift);
+            if (all.getTranslationY() != -dp(UP_DP)) all.setTranslationY(-dp(UP_DP));
+        }
+
+        private void end(int at) {
+            if (at == high) return;
+            high = at;
+            requestLayout();
+        }
+
+        /** Where a picture ends, without what is under it, or 0. */
+        private int foot(View one) {
+            int id = Hiders.resolveId(getContext(), "avatar_view");
+            View picture = id == 0 ? null : one.findViewById(id);
+            return picture == null || picture.getParent() != one ? 0 : one.getTop() + picture.getBottom();
+        }
+
+        /**
+         * How high the row is.
+         *
+         * @param full as high as Instagram has it
+         * @param foot where the picture ends in there, or 0 when that is not known
+         * @param up how much higher the pictures are
+         * @param alone whether there is only one, without a name
+         */
+        static int high(int full, int foot, int up, int names, int under, boolean alone) {
+            int named = Math.max(1, full - up - names);
+            return alone && foot > up ? Math.min(named, foot - up + under) : named;
         }
 
         /**
@@ -175,6 +238,7 @@ public final class StoriesTrayRow {
             super.onViewRemoved(child);
             if (slide != null) slide.cancel();
             child.setTranslationX(0f);
+            child.setTranslationY(0f);
             shift = goal = 0;
             placed = false;
             for (View name : nameless) name.setVisibility(VISIBLE);

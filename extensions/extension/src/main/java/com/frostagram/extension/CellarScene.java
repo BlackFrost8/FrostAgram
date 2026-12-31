@@ -12,32 +12,32 @@ import android.view.ViewGroup;
 import android.widget.FrameLayout;
 
 import java.lang.ref.WeakReference;
+import java.util.HashSet;
+import java.util.List;
 
 /**
  * What the Messages page shows where the quiet chats would be: a cold cellar ({@link CellarArt})
- * with a jar for each of them, as long as there is room on its shelves. It fills what the chats
- * left free: a whole room of it on an empty page, a small vault under a few chats. No
- * names, no faces and no words: those are what the user put away. A tap opens the day
- * ({@link TodaySheet}), where the quiet can be ended.
+ * with jars for them. It fills what the chats left free: a whole room of it on an empty page, a
+ * smaller one under a few chats. {@link CellarGlide} takes it from one to the other. No
+ * names, no faces and no words: those are what the user put away. A tap on a jar has the
+ * chat in it come out ({@link Jars}). Anywhere else it opens the day ({@link TodaySheet}), where
+ * the quiet can be ended.
  *
  * Without Cold Cellar, or with the scene turned off, only the user's stickers are there ({@link Stickers}).
  */
 final class CellarScene extends View {
 
-    private static final int NARROW_DP = 264, WIDEST_DP = 384, LOWEST_DP = 144, HIGHEST_DP = 540, STEP_DP = 12;
-    /** From this height on it gets wider. Lower ones stay clear of the buttons in the corner. */
-    private static final int WIDER_FROM_DP = 380;
-    /** More jars than ever fit. */
-    private static final int MANY = 99;
-    private static final long FRAME_MS = 50L;
+    private static final int LOWEST_DP = 144, HIGHEST_DP = 540, STEP_DP = 12;
+    private static final long FRAME_MS = 50L, COMES_MS = 420L, LEAVES_MS = 260L;
 
     private static WeakReference<CellarScene> sScene = new WeakReference<>(null);
     private static int sFrames;
+    /** How far over its lower end a chat still goes. */
+    private static final int EDGE_DP = 24;
 
-    private int jars;
     private boolean built = true;
     private CellarArt art;
-    private CellarFade fade;
+    private CellarGlide glide;
     private boolean shown;
     /** The page went off screen, and it stopped. */
     private boolean away;
@@ -60,7 +60,7 @@ final class CellarScene extends View {
     /** In the middle of the page. */
     FrameLayout.LayoutParams placement() {
         Context context = getContext();
-        return new FrameLayout.LayoutParams(Settings.dp(context, NARROW_DP), Settings.dp(context, LOWEST_DP),
+        return new FrameLayout.LayoutParams(Settings.dp(context, Math.round(CellarArt.WIDE)), Settings.dp(context, LOWEST_DP),
                 Gravity.TOP | Gravity.CENTER_HORIZONTAL);
     }
 
@@ -68,40 +68,39 @@ final class CellarScene extends View {
     void update(int resting, boolean cellar) {
         String says = describe(cellar, resting, QuietChats.isEveryone() ? TodaySheet.focusText(getContext()) : null);
         if (!says.contentEquals(getContentDescription() == null ? "" : getContentDescription())) setContentDescription(says);
-        int next = Math.min(resting, MANY);
-        if (next == jars && cellar == built) return;
-        changes(false);
-        jars = next;
+        if (cellar == built) return;
+        turns();
         built = cellar;
         art = null;
         invalidate();
     }
 
-    /** What draws it while it changes. */
-    void fadeWith(CellarFade fade) {
-        this.fade = fade;
+    /** Somebody else is quiet now, or for longer. */
+    void fill() {
+        if (!built || art == null) return;
+        List<Integer> there = art.jars();
+        Jars.fill(there);
+        art.lightUp(Jars.taken(there));
+        invalidate();
     }
 
-    /** It is about to look different, or to go. */
-    private void changes(boolean goes) {
-        if (fade != null && shown) fade.begin(art, goes);
+    /** What draws it while it moves. */
+    void glideWith(CellarGlide glide) {
+        this.glide = glide;
+    }
+
+    /** Something in it is about to be another. */
+    private void turns() {
+        if (glide != null && shown) glide.turn(art);
     }
 
     /** The stickers changed, or their pictures are there now. */
     static void redraw() {
         CellarScene scene = sScene.get();
         if (scene == null) return;
-        scene.changes(false);
+        scene.turns();
         scene.art = null;
         scene.invalidate();
-    }
-
-    /** How wide and how high it is on the page, in dp, or null when there is none. */
-    static int[] lastSize() {
-        CellarScene scene = sScene.get();
-        if (scene == null || !scene.shown || scene.getHeight() == 0) return null;
-        float density = scene.getResources().getDisplayMetrics().density;
-        return new int[]{Math.round(scene.getWidth() / density), Math.round(scene.getHeight() / density)};
     }
 
     /** What a screen reader says for the drawing, which has no words of its own. */
@@ -123,38 +122,47 @@ final class CellarScene extends View {
         int room = bottom - top;
         show = show && getHeight() > 0;
         if (show) {
-            int height = vaultHeight(Math.round(room / getResources().getDisplayMetrics().density));
+            int height = vaultHeight(Math.round(room / getResources().getDisplayMetrics().density)), px = Settings.dp(getContext(), height);
             show = height > 0;
-            int px = Settings.dp(getContext(), height);
-            int wide = Math.min(Settings.dp(getContext(), vaultWidth(height)), ((View) getParent()).getWidth());
-            ViewGroup.LayoutParams lp = getLayoutParams();
-            if (show && (lp.height != px || lp.width != wide)) {
-                if (isSettled()) changes(false);
-                lp.height = px;
-                lp.width = wide;
-                setLayoutParams(lp);
-            }
-            // Where it will be once laid out at that height.
-            if (show) setTranslationY(top + (room - px) / 2);
+            if (show) place(top + (room - px) / 2, px);
         }
         if (show == shown) {
-            if (!show && !calm && fade != null) fade.stop();
+            if (!show && !calm) vanish();
             return;
-        }
-        if (!show) {
-            if (calm) changes(true);
-            else if (fade != null) fade.stop();
         }
         shown = show;
         animate().cancel();
         if (show) {
             setVisibility(VISIBLE);
-            animate().alpha(1f).setDuration(420L).start();
+            animate().alpha(1f).setDuration(COMES_MS).start();
             invalidate();
+        } else if (calm && ValueAnimator.areAnimatorsEnabled()) {
+            animate().alpha(0f).setDuration(LEAVES_MS).withEndAction(this::vanish).start();
         } else {
-            setAlpha(0f);
-            setVisibility(INVISIBLE);
+            vanish();
         }
+    }
+
+    /** It belongs there now. Whoever sees it sees it go there. */
+    private void place(int top, int high) {
+        ViewGroup.LayoutParams lp = getLayoutParams();
+        boolean other = lp.height != high;
+        if (!other && getTranslationY() == top) return;
+        if (glide != null && glide.canMove()) glide.head(getTranslationY(), lp.height, top, high);
+        else if (glide != null) glide.stop();
+        if (other) {
+            lp.height = high;
+            setLayoutParams(lp);
+        }
+        setTranslationY(top);
+    }
+
+    private void vanish() {
+        if (getVisibility() == INVISIBLE) return;
+        animate().cancel();
+        setAlpha(0f);
+        setVisibility(INVISIBLE);
+        if (glide != null) glide.stop();
     }
 
     /** How tall the vault is with this much room for it, all in dp: 0 when it does not fit. */
@@ -165,37 +173,21 @@ final class CellarScene extends View {
         return height < LOWEST_DP ? 0 : Math.min(height, HIGHEST_DP);
     }
 
-    /** How wide it is at that height, on a page that has room for it. */
-    static int vaultWidth(int height) {
-        return Math.min(WIDEST_DP, NARROW_DP + Math.max(0, height - WIDER_FROM_DP) * 6 / 5);
-    }
-
-    /** How many jars stand on each shelf with room for so many: they fill up evenly, from the top. */
-    static int[] shelves(int resting, int... room) {
-        int[] jars = new int[room.length];
-        for (int left = resting; left > 0; left--) {
-            int next = -1;
-            for (int i = 0; i < room.length; i++) {
-                if (jars[i] < room[i] && (next < 0 || jars[i] * room[next] < jars[next] * room[i])) next = i;
-            }
-            if (next < 0) break;
-            jars[next]++;
-        }
-        return jars;
-    }
-
     // --- Touches ------------------------------------------------------------------------
 
     /** Without the cellar only the stickers can be tapped, not what is empty around them. */
     private boolean isOn(MotionEvent event) {
-        float density = getResources().getDisplayMetrics().density;
-        return built || art != null && !art.under(event.getX() / density, event.getY() / density, 0f, one -> true).isEmpty();
+        if (built || art == null) return built;
+        float[] at = art.at(frame(), getX() + event.getX(), getY() + event.getY());
+        return !art.under(at[0], at[1], 0f, one -> true).isEmpty();
     }
 
     /** The list under the drawing gets them too, so that it can still be pulled down here. */
     @Override
     public boolean onTouchEvent(MotionEvent event) {
         int action = event.getActionMasked();
+        // On its way out it is nobody's.
+        if (!shown && action == MotionEvent.ACTION_DOWN) return false;
         if (action == MotionEvent.ACTION_DOWN) {
             tap = true;
             downX = event.getRawX();
@@ -216,8 +208,19 @@ final class CellarScene extends View {
             under.dispatchTouchEvent(passed);
             passed.recycle();
         }
-        if (tapped) performClick();
+        if (tapped && !open(event.getX(), event.getY())) performClick();
         return true;
+    }
+
+    /** Have the chat in the jar at this point come out, or go back into it. False if there is none. */
+    private boolean open(float x, float y) {
+        CellarArt art = built && !PageSheet.isOpen() ? art() : null;
+        if (art == null) return false;
+        // One of them may be a day old by now.
+        fill();
+        int jar = art.jarAt(frame(), getX() + x, getY() + y);
+        String chat = jar == 0 ? null : Jars.in(jar);
+        return chat != null && QuietChats.tap(chat);
     }
 
     // --- Drawing ------------------------------------------------------------------------
@@ -234,27 +237,79 @@ final class CellarScene extends View {
         if (scene != null) scene.invalidate();
     }
 
-    @Override
-    protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
-        art = null;
-    }
-
     /** Whether it has the size it was last given. */
     boolean isSettled() {
         return getWidth() == getLayoutParams().width && getHeight() == getLayoutParams().height;
     }
 
-    /** Where it is in another view of the page. */
-    void place(RectF where, View other) {
-        float left = getX() - other.getX(), top = getY() - other.getY();
-        where.set(left, top, left + getWidth(), top + getHeight());
+    /** Where it is on the page for now. */
+    private RectF frame() {
+        return glide != null && glide.isDrawing() ? glide.frame() : new RectF(getX(), getY(), getX() + getWidth(), getY() + getHeight());
+    }
+
+    /** Whether the page has given it its place. */
+    static boolean isInPlace() {
+        CellarScene scene = sScene.get();
+        return scene != null && scene.isSettled();
+    }
+
+    /** A chat goes into it now: what it still has to change, it does along with that. */
+    static void go(long at) {
+        CellarScene scene = sScene.get();
+        if (scene != null && scene.glide != null) scene.glide.go(at);
+    }
+
+    /** Whether there is a cellar on the page. */
+    static boolean isUp() {
+        CellarScene scene = sScene.get();
+        return scene != null && scene.shown && scene.built && scene.isAttachedToWindow();
+    }
+
+    /**
+     * Where the jar of a chat is on the page for now, or the middle of the vault when it has none. The third is 1 for a
+     * jar. Null as long as there is no cellar.
+     *
+     * @param goes whether it is on its way there: it gets a jar then if it has none
+     */
+    static float[] spot(String chat, boolean goes) {
+        CellarScene scene = sScene.get();
+        CellarArt art = isUp() ? scene.art() : null;
+        if (art == null) return null;
+        RectF frame = scene.frame(), room = new RectF();
+        art.room(frame, room);
+        int had = Jars.of(chat), jar = goes ? Jars.enter(chat, art.jars()) : had;
+        if (jar != had) scene.fill();
+        float[] at = art.jar(jar);
+        // The lowest ones are out of sight in a low cellar.
+        float x = room.left + room.width() * (at == null ? 0.5f : at[0]), y = room.top + room.height() * (at == null ? 0.8f : at[1]);
+        return new float[]{x, Math.min(y, frame.bottom - Settings.dp(scene.getContext(), EDGE_DP)), at == null ? 0f : 1f};
+    }
+
+    /** For {@link DebugBridge}, which can take that light away: each jar's number and place on the screen, and whether somebody is in it. No names. */
+    static String jars(boolean glow) {
+        CellarScene scene = sScene.get();
+        CellarArt art = isUp() ? scene.art() : null;
+        if (art == null) return "none";
+        art.lightUp(glow ? Jars.taken(art.jars()) : new HashSet<>());
+        StringBuilder out = new StringBuilder();
+        int[] at = new int[2];
+        scene.getLocationOnScreen(at);
+        RectF room = new RectF();
+        art.room(new RectF(0f, 0f, scene.getWidth(), scene.getHeight()), room);
+        List<Integer> there = art.jars();
+        for (int jar : there) {
+            float[] spot = art.jar(jar);
+            out.append(jar).append(':').append(Math.round(at[0] + room.left + room.width() * spot[0])).append(',')
+                    .append(Math.round(at[1] + room.top + room.height() * spot[1])).append(Jars.taken(there).contains(jar) ? " full; " : " empty; ");
+        }
+        return out.toString();
     }
 
     CellarArt art() {
-        if (art == null && getWidth() > 0 && getHeight() > 0) {
+        if (art == null) {
             Stickers.load(getContext(), CellarScene::redraw);
-            art = new CellarArt(getWidth(), getHeight(), getResources().getDisplayMetrics().density, jars, Cellar.order(), null, built, Cellar.isLit(),
-                    PhoneMotion.sway());
+            art = new CellarArt(getResources().getDisplayMetrics().density, CellarArt.HIGH, Cellar.order(), null, built, Cellar.isLit(), PhoneMotion.sway());
+            fill();
         }
         return art;
     }
@@ -265,7 +320,7 @@ final class CellarScene extends View {
 
     @Override
     protected void onDraw(Canvas canvas) {
-        if (fade != null && fade.isDrawing()) return;
+        if (glide != null && glide.isDrawing()) return;
         CellarArt art = art();
         if (art == null) return;
         // Stickers alone stand still.
@@ -273,7 +328,7 @@ final class CellarScene extends View {
         // Instagram keeps the page next to the screen while another one is there, and Android has it drawn all the same.
         away = moves && !MessagesPage.isOnScreen(this);
         if (moves && !away && art.sways()) PhoneMotion.keep(this);
-        art.draw(canvas, moves ? time(getDrawingTime()) : 0f);
+        art.draw(canvas, moves ? time(getDrawingTime()) : 0f, getWidth(), getHeight());
         if (away) return;
         // While it swings it takes every frame there is.
         if (moves && art.sways() && !PhoneMotion.isCalm()) {

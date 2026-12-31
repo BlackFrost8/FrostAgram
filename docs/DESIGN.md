@@ -183,18 +183,27 @@ What FrostAgram adds to Instagram's pages shares them with its own views, so it 
   as in the arches of the settings.
 - **An empty stories row.** Your own story stands in the middle, in line with your name, the arch and its lantern, with no words
   under it. As soon as there is a story to watch it slides to the left in 340 ms, and the row reads from the left as usual.
+- **Room around the pictures.** 15dp from the bar at the top to a picture, as much from there to the line when it has no name.
 - **The top.** New message on the left, your name in the middle without an arrow, the eye for the hidden stories on the right, 26dp, all in
   `PRIMARY`. No words and no shape behind it. It is at 35 % while nothing is hidden. Screen readers get its name.
-- **A cellar that changes.** It never jumps to another shape: the old one is stretched to the new one and fades into it, in
-  640 ms. Gone altogether, it fades in 260 ms.
+- **A cellar that moves.** It is the same one at any size, down to the last stone. It slides and grows to its new place in 780 ms,
+  starts and ends gently, and nothing in it is drawn twice or blended. Gone altogether, it fades in 260 ms.
+- **A chat that goes quiet.** Its own row shrinks to 14 % on the way down, slowly at first, and is gone right before the end. It is one
+  movement with the cellar that takes its place: both start in the same frame and take 780 ms.
+  Where it ends there is light for a moment: that of the jars, or a wide shimmer of the lantern's on the wall of an empty vault, and none
+  without a lantern. Several go 90 ms apart, the lowest first, six at most. One that is back comes up in the same time. While something is in
+  front of the page they wait.
+- **Your messages.** `#00596E` over `#006B82` to `#00778E`, from the top of the screen to its bottom: white on it has a contrast of 4.2 and
+  more. The camera and the send button of a chat are the same.
 - **Glass.** The day card is the same, without a scrim. Two lines at most. Instagram's search
   bar is `#1C3036` at 55 %.
 - **Cellar.** No outlines: stone, wood and glass are pale, see-through shapes with uneven edges that
   show by the light they catch, and fade towards the ground. `PRIMARY` is only light: the lantern's,
-  and what glows in the jars. The lantern sways by two degrees, the jars breathe at their own pace.
+  and what glows in the jars. The lantern sways by two degrees, the lights in the jars breathe at their own pace.
   Moved with the phone, the lantern hangs up to 42 degrees to a side and needs a few seconds to rest; liquid is quicker, has a thin
   pale surface, and no two jars next to each other are in step.
-  No names, no faces. Only the button under it takes taps.
+  No names, no faces. A tap on a jar lets its chat out. Only one with a chat in it has light: a dot, a dim
+  glow that never goes out, and a trace of it around the glass. An empty one is glass and liquid, without a dot. The light comes and goes in 600 ms.
 - **Stickers.** Things standing in the cellar: one colour, solid, with all the texture of the picture. They stand
   behind the mist, in the layer they were given, and never glow. The lantern lights them, more on the side that faces it and
   less further away. The one being moved has four corner marks, on its own page only.
@@ -217,8 +226,8 @@ What FrostAgram adds to Instagram's pages shares them with its own views, so it 
 
 ### App icon
 
-`design/frostagram-icon.svg` is the source: Instagram's camera outline with a snowflake growing
-out of its lens, in a cyan gradient on black. `AppIconPatch.kt` puts the images rendered from it
+`design/frostagram-icon.svg` is the source: Instagram's camera outline with the cellar's
+lantern hanging in it, in a cyan gradient on black. `AppIconPatch.kt` puts the images rendered from it
 (`patches/src/main/resources/frostagram/icon/`) in place of Instagram's launcher layers, at
 every density, along with a one-colour version for Android's themed icons. The logo on the launch
 screen (`frostagram/launch/`) is the same drawing without its background.

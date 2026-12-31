@@ -6,8 +6,8 @@ package com.frostagram.extension;
  */
 abstract class Item {
 
-    /** The two shelves of a tall cellar and its ground, from its top at 0 to that at 1; and the one of a low cellar. */
-    static final float UPPER = 0.47f, LOWER = 0.735f, ONLY = 0.63f;
+    /** The two shelves of the cellar, from its top at 0 to its ground at 1. */
+    static final float UPPER = 0.47f, LOWER = 0.735f;
     /** How far out they can be moved: a little beyond the vault, and in front of it. */
     static final float WIDEST = 1.15f, NEAREST = 1.3f;
     /** The same in a barrel: to both sides of its mouth, and from right under its rim to its bottom. */
@@ -57,15 +57,6 @@ abstract class Item {
         turn = ((turn + 180f) % 360f + 360f) % 360f - 180f;
         // Nearly upright is upright.
         this.turn = Math.abs(turn) < 2.5f ? 0f : turn;
-    }
-
-    /** Where its foot is in this vault. A low one has one shelf, with what was on both. */
-    float level(boolean tall) {
-        if (tall) return y;
-        if (y <= UPPER) return y / UPPER * ONLY;
-        if (y <= LOWER) return ONLY;
-        // It has no floor to stand on in front of it either.
-        return Math.min(1f, ONLY + (y - LOWER) / (1f - LOWER) * (1f - ONLY));
     }
 
     static float limit(float value, float least, float most) {

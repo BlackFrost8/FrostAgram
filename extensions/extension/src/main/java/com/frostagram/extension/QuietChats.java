@@ -14,6 +14,7 @@ import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -38,6 +39,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * "Quiet everyone" applies the same rules to every chat, for a while of focus. It is
  * a switch of its own, which {@link FocusTimes} can turn as well: the list of chosen chats
  * stays as it was. The same people's stories follow in {@link QuietStories}.
+ *
+ * One can be let out of its jar in the cellar ({@link Jars}) by hand. It is in the list then until it is put back, or until
+ * the page was left, for that chat or for anything else.
  *
  * The obfuscated types are only known to the Quiet chats patch, which rewrites the
  * stubs at the end of this class.
@@ -127,6 +131,11 @@ public final class QuietChats {
     private static String sOwner;
     /** Counts the looks planned in {@link #plan}: only the last one matters. */
     private static int sPlan;
+    /** The chats in the inbox's list as it was last built, in order, and those left out of it; null until then. */
+    private static List<String> sIn;
+    private static Set<String> sOut;
+    /** Quiet ones let out by hand ({@link #letOut}). They are in the list although there is nothing new in them. */
+    private static final Set<String> LET_OUT = ConcurrentHashMap.newKeySet();
     /** Whether everyone was quiet as the inbox was last built; null when it is being built again. */
     private static volatile Boolean sShown;
 
@@ -147,6 +156,9 @@ public final class QuietChats {
                     PENDING.clear();
                     sAsked = 0;
                     sRecent = new LinkedHashMap<>();
+                    sIn = null;
+                    sOut = null;
+                    LET_OUT.clear();
                     InboxHeader.forgetRequests();
                 }
                 if (owner != null) sOwner = owner;
@@ -256,6 +268,8 @@ public final class QuietChats {
             if (rows == null) return;
             Map<String, Chat> recent = new LinkedHashMap<>();
             List<Object> kept = null;
+            List<String> in = new ArrayList<>();
+            Set<String> out = new HashSet<>();
             int shown = 0;
             boolean notes = false;
             for (int i = 0; i < rows.size(); i++) {
@@ -264,7 +278,10 @@ public final class QuietChats {
                 Object key = threadKey(row);
                 String id = key == null ? null : idOf(key);
                 if (id != null && !recent.containsKey(id)) recent.put(id, describe(id, row));
-                if (isHidden(id) || InboxHeader.isHidden(row)) {
+                boolean rests = isHidden(id);
+                if (rests) out.add(id);
+                else if (id != null) in.add(id);
+                if (rests || InboxHeader.isHidden(row)) {
                     if (kept == null) kept = new ArrayList<>(rows.subList(0, i));
                 } else {
                     if (id != null) shown++;
@@ -274,11 +291,79 @@ public final class QuietChats {
             remember(recent);
             sShown = isEveryone();
             if (kept != null) field.set(update, kept);
+            compare(in, out);
             MessagesPage.onInboxList(shown, notes);
             askForMore();
         } catch (Throwable ignored) {
             // the list goes through as Instagram built it
         }
+    }
+
+    /** Which chats left the list for the quiet ones since it was last built, or came back from there: that is shown. */
+    private static synchronized void compare(List<String> in, Set<String> out) {
+        List<String> before = sIn;
+        Set<String> rested = sOut;
+        sIn = in;
+        sOut = out;
+        if (before == null) return;
+        List<String> gone = new ArrayList<>();
+        for (String id : before) if (out.contains(id) && !gone.contains(id)) gone.add(id);
+        String back = null;
+        for (String id : in) if (back == null && rested.contains(id) && (isFresh(id) || LET_OUT.contains(id))) back = id;
+        QuietFlight.onList(gone, back);
+    }
+
+    // --- In the jars --------------------------------------------------------------------------
+
+    /** The chats left out of the list as it was last built, whoever wrote last first. */
+    static List<String> resting() {
+        Set<String> out;
+        synchronized (QuietChats.class) {
+            out = sOut;
+        }
+        final Map<String, Long> times = new HashMap<>();
+        if (out != null) for (String id : out) times.put(id, activityOf(id));
+        List<String> all = new ArrayList<>(times.keySet());
+        Collections.sort(all, (a, b) -> {
+            int order = Long.compare(times.get(b), times.get(a));
+            return order != 0 ? order : a.compareTo(b);
+        });
+        return all;
+    }
+
+    /** When something last happened in a chat, by Instagram's clock, or 0 when that is not known. */
+    static long activityOf(String id) {
+        State state = STATES.get(id);
+        return state == null ? 0L : state.activity;
+    }
+
+    /** Whether it is quiet, also while it is in the list for now. */
+    static boolean isKept(String id) {
+        return applies(id);
+    }
+
+    /** Whether the inbox has loaded it. */
+    static boolean isKnown(String id) {
+        return STATES.containsKey(id);
+    }
+
+    /** Its jar was tapped: it comes out, or goes back in when it was let out like that. False if it is out for something new. */
+    static boolean tap(String id) {
+        if (LET_OUT.remove(id)) {
+            rebuildSoon();
+            return true;
+        }
+        if (!rests(id) || !resting().contains(id)) return false;
+        LET_OUT.add(id);
+        rebuildSoon();
+        return true;
+    }
+
+    /** The Messages page was left for another one, maybe for one of these chats: they go back into their jars. */
+    static void onLeft() {
+        if (LET_OUT.isEmpty()) return;
+        LET_OUT.clear();
+        rebuildSoon();
     }
 
     /**
@@ -348,8 +433,13 @@ public final class QuietChats {
 
     // --- Rules --------------------------------------------------------------------
 
-    /** Whether a chat is left out of the list: quiet, with nothing new in it. */
+    /** Whether a chat is left out of the list: quiet, with nothing new in it, and not let out by hand. */
     static boolean isHidden(String id) {
+        return rests(id) && !LET_OUT.contains(id);
+    }
+
+    /** Whether there is nothing new in a quiet chat. */
+    private static boolean rests(String id) {
         if (id == null || !applies(id)) return false;
         State state = STATES.get(id);
         return state != null && (!state.unread || wasRead(id, threadOf(id), state.activity));
@@ -416,12 +506,12 @@ public final class QuietChats {
         if (count() > 0) return true;
         if (!isEveryone()) return false;
         for (String id : sRecent.keySet()) {
-            if (isHidden(id)) return true;
+            if (rests(id)) return true;
         }
         return false;
     }
 
-    /** How many {@link #awayChats} are out of the list right now; asked on every layout pass. */
+    /** How many {@link #awayChats} have nothing new in them; asked on every layout pass. */
     static int awayCount() {
         int count = 0;
         for (String id : quiet().keySet()) {
@@ -429,7 +519,7 @@ public final class QuietChats {
         }
         if (!isEveryone()) return count;
         for (String id : sRecent.keySet()) {
-            if (!isQuiet(id) && isHidden(id)) count++;
+            if (!isQuiet(id) && rests(id)) count++;
         }
         return count;
     }
@@ -443,7 +533,7 @@ public final class QuietChats {
         Map<String, Chat> away = new LinkedHashMap<>(quiet());
         if (isEveryone()) {
             for (Chat chat : sRecent.values()) {
-                if (isHidden(chat.id) && !away.containsKey(chat.id)) away.put(chat.id, chat);
+                if (rests(chat.id) && !away.containsKey(chat.id)) away.put(chat.id, chat);
             }
         }
         // Rows are built while this sorts: every time is read once.
@@ -463,7 +553,7 @@ public final class QuietChats {
     /** Whether a chat has something new in it, and so is in the inbox. */
     static boolean isFresh(String id) {
         State state = STATES.get(id);
-        return state != null && state.unread && !isHidden(id);
+        return state != null && state.unread && !rests(id);
     }
 
     /** Instagram's thread of a chat, or null for a person's that no row was built for yet. */
@@ -579,6 +669,10 @@ public final class QuietChats {
     /** Have the inbox and the stories built again, so that a change shows without a restart. */
     static void refresh() {
         QuietStories.refresh();
+        rebuildSoon();
+    }
+
+    private static void rebuildSoon() {
         if (sInbox.get() != null) new Handler(Looper.getMainLooper()).post(QuietChats::rebuildInbox);
     }
 

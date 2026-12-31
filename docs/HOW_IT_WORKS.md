@@ -154,16 +154,32 @@ ids stays as Instagram made it.
   (`daily_goal`, in minutes), which draws a line on the card, and the focus timer.
 - **Cellar** (`CellarScene.java`, `CellarArt.java`). Takes the room between the last row (or the day card) and the tab
   bar while any chat is off the page (`QuietChats.awayCount`), if there is enough of it. The more
-  room, the larger it is, up to two shelves, a second barrel and a stone floor. A jar per
-  chat, up to eighteen. What stands still is painted once into a bitmap; the lights, the lantern and the
+  room, the larger it is, and the more of its floor is in sight. There is one drawing for all sizes, 384 by 516 dp with eighteen jars,
+  and `CellarArt.scale` says how big it is in a frame of some height. What stands still is painted once into a bitmap; the lights, the lantern and the
   mist are added with every third frame of the frost, or on their own twenty times a second without
-  it, or not at all when animations are turned off or another page is on the screen. It has no words. A tap opens the *Today* panel, and
-  every other touch is passed on to the list under the drawing, so that can be pulled to refresh. When it gets another size or
-  other contents, `CellarFade` draws the old and the new one for a moment, both in a frame that goes from the one's place
-  to the other's. While everyone is quiet, Instagram's round "+" for older chats after the last
+  it, or not at all when animations are turned off or another page is on the screen. It has no words. A tap on a jar has its chat
+  come out, one anywhere else opens the *Today* panel, and
+  every other touch is passed on to the list under the drawing, so that can be pulled to refresh. When it gets another place,
+  `CellarGlide` draws it on the way there, at every size in between. If that changes again before it is there, it goes on from where it
+  is and as fast as it is by then. Only other contents, such as a new sticker, are faded in. While everyone is quiet, Instagram's round "+" for older chats after the last
   row is transparent. *Cellar scene* (`quiet_cellar`) turns the drawing off, and so does turning off
   Cold Cellar (`Config.isCellarShown`). `CellarArt` then paints nothing but the stickers, evenly lit and in the same
   places; one that is in a barrel stays where that would be. Only a tap on a sticker opens *Today* then.
+- **On the way there** (`QuietFlight.java`). `QuietChats` compares every list of the inbox with the one before: a chat that was in
+  it and rests now goes down, one that rested and is back with something new comes up. The rows are taken as they are on the screen, right
+  before the page gets its new list. Which one belongs to a chat is known by its place in the list the adapter got
+  (`QuietFlight.onUpdate`), since the rows of some accounts are Compose and have neither ids nor text to go by. What goes is a
+  recording of the row on a view over the page, what comes up is the row itself. The cellar gets the room of a row that goes, and
+  `CellarGlide` does not start before that row does: both take as long and go by the time of the same frame. A chat is another
+  activity, so on the way back from it the recording is there from the first frame the list is without the row. It decides nothing:
+  without a cellar, a row or animations the list changes at once.
+- **Who is in which jar** (`Jars.java`). Every jar has a number of its own (`Thing.id`; those that follow the chats are numbered by
+  shelf), and `cellar_jars` keeps the chat for each. Only quiet chats with a message of the last 24 hours get one (`isRecent`); the
+  jar of a chat is empty again after that, which is seen to with every new list and every tap. Only jars with a chat have light in them (`CellarArt.lightUp`); the pictures
+  on the pages for colours have it in all of them. `spot` has the others go to the middle of the
+  vault. One that goes in with all jars taken gets that of the chat whose last message is the oldest. A tap (`QuietChats.tap`) only has the
+  list built again with that chat in it, until the jar is tapped again or the page is left (`onLeft`): for another tab, or
+  for another activity of the app. That is not kept after a restart. Nothing is opened and nothing is sent.
 - **Stickers** (`Stickers.java`, `CellarSettings.java`). `StickerPicker` is a small activity of FrostAgram's
   own, declared by `StickerPickerPatch.kt`, that opens the gallery (or the photo picker, where there is none) or Android's file picker, and gets only
   what was picked. It asks for no permission. Pictures inside other apps' private folders cannot be reached by any app.
@@ -183,12 +199,12 @@ ids stays as Instagram made it.
   times as fast (`Stickers.Brushed.cut`): at half strength it would still be there as a line. The lantern's light only
   catches on edges that are sharp (`StickerFilter.sharp`). *All edges* (`StickerFilter.edges`) fades a shape by
   how far each point is from its outline, and thin parts from their own middle, so that they do not vanish.
-- **Jars and barrels** (`Cellar.java`, `Thing.java`, drawn by `Wares.java`). At first they are arranged by `CellarArt`: a jar
-  per quiet chat and one or two barrels. The first change on *Jars and barrels* turns each into a thing of its own
-  (`cellar_things`), up to 40, and from then on their number no longer follows the chats, until *Reset*. A jar that is let go of
-  comes down on the shelf, barrel or ground under it. In a low cellar, which has one shelf, those without room are left out.
+- **Jars and barrels** (`Cellar.java`, `Thing.java`, drawn by `Wares.java`). At first they are arranged by `CellarArt`: eighteen
+  jars and two barrels. The first change on *Jars and barrels* turns each into a thing of its own
+  (`cellar_things`), up to 40, and that is how it stays until *Reset*. A jar that is let go of
+  comes down on the shelf, barrel or ground under it.
   With nothing but stickers in it the cellar has no shelves. `cellar_dark` takes its lantern away: stone and stickers then have
-  the same dim light everywhere, and only the jars glow.
+  the same dim light everywhere, and only jars with a chat glow.
 - **Movement** (`PhoneMotion.java`, `Sway.java`, `Liquid.java`). While a cellar is being drawn, the accelerometer and the
   gyroscope are read fifty times a second; a second after its last frame they are let go of. Neither needs a permission, and nothing of
   it is kept. `Sway` has a few things that swing: gravity, pushes and turns pull them somewhere, and they go past that
@@ -208,7 +224,9 @@ ids stays as Instagram made it.
 - **The stories row's balance** (`StoriesTrayRow.Host.balance`). While the tray holds nobody but you, your own story is moved
   to the middle of the row; with somebody else's story, or while the hidden ones are shown, it is where Instagram has it.
   Only a translation of the tray's frame, worked out before every frame and undone when the tray leaves the row. The words
-  under your own picture are out of sight.
+  under your own picture are out of sight. The same way the pictures are 10dp higher than Instagram has them. The row
+  itself is lower by that (`high`), and ends right under the picture while there is no name. It changes its height along with the slide, and
+  `MessagesPage` tells the cellar the final one at once (`yetToGrow`), so that it changes only once.
 - **The top** (`InboxTop.java`). In Cold Cellar mode the button for a new message is on the left: Instagram's whole group of end
   buttons is moved there, as it is, unless something is there already. The eye lies in its place, on the page.
   A tap has `QuietStories` let those through whom it leaves out, the next one ends that. With nobody left out it is
@@ -324,8 +342,15 @@ no screen has to be patched by itself. `FrostPalette.kt` decides what a colour b
 
 - **Pages laid out by the server**, such as most of Instagram's settings, bring their colours along as
   text. One function reads them all; `FrostColors.screenColor` has the last word on what it returns.
+- **Chats**: a chat's theme (`DirectThreadThemeInfo`) has its colours as text too. `FrostColors.chatColor` exchanges the three of the
+  theme every chat starts with, for your messages and the buttons that share their colours, and leaves all other themes alone.
+- **Single colours in code**: links, ticks and labels whose colour is written into a method. The patch takes methods with one of a few
+  known blues or pairs of the brand's, and leaves those with a green in them (rainbows), with many colours (palettes to
+  pick from), and all that have to do with stickers and posts.
+- **Illustrations** (`Illustrations.java`): the pictures over pages like *Take a break* are only names in the app and come from
+  Instagram's servers. The patch marks their files; once one is loaded, its purple, pink, yellow and blue become shades of the theme.
 
-`tests/test_frost_colors.py` covers the rings and those pages, and that the extension and the patches use the
+`tests/test_frost_colors.py` covers the rings, those pages, chats and illustrations, and that the extension and the patches use the
 same ramp.
 
 - **Greys.** `FrostPalette.grey` tints the dark greys of the palette, except those that end up in what
@@ -570,7 +595,8 @@ FrostAgram/
         ├── Lantern.java          # The lantern over it
         ├── CellarSwitch.java     # The switch
         ├── Display.java          # Window colour-mode control (No HDR)
-        ├── FrostColors.java      # Colours of story rings
+        ├── FrostColors.java      # Colours of story rings, chats and pages from the server
+        ├── Illustrations.java    # Instagram's illustrations in the theme's colour
         ├── Tint.java             # The theme's colour, in FrostAgram's pages and in Instagram
         ├── Shade.java            # What a shade of cyan is in another colour
         ├── TintTable.java        # Writes those colours the way Android reads them
@@ -581,7 +607,9 @@ FrostAgram/
         ├── Frost.java            # The frost behind every page
         ├── MessagesPage.java     # Extras of the Messages page (card, note, button)
         ├── InboxTop.java         # The top of Messages: the eye for hidden stories, and its colours
-        ├── CellarFade.java       # From one shape of the cellar to the next
+        ├── CellarGlide.java      # Moves the cellar from one place to the next
+        ├── QuietFlight.java      # Chats on their way into it and out again
+        ├── Jars.java             # Which chat is in which jar
         ├── CellarScene.java      # The cellar in place of quiet chats, painted by CellarArt
         ├── PhoneMotion.java      # How the phone is moved, for Sway: what swings, and Liquid: what is in the jars
         ├── MotionSettings.java   # The page for that

@@ -49,6 +49,54 @@ private val ACCENT_COLORS = setOf(
     "badge_color", "igds_prism_blue_05", "gallerykit_selection_circle_selected", "ai_command_from_others_end_color",
 )
 
+/**
+ * Instagram's other blues, purples and pinks, by the names its screens ask for: links, lines, the page behind
+ * "Take a break". Not among them are those that also colour what is posted, such as bds_purple_5.
+ */
+private val LEFT_COLORS = Regex(
+    "bds_blue_(\\d|5_\\d+_transparent)|blue_(5_\\d+_transparent|9)|purple_[49]|pink_3|" +
+        "igds_prism_(blue|indigo)_\\d+|igds_prism_bright_text_link_(dark|light)|igds_selected_text_background|" +
+        "ig_meta_one_(text|glimmer_highlight)_color|ig(ds)?_search_meta_ai_send_button_\\w+|" +
+        "ai_command_from_(me_end|others_start)_color|meta_ai_share_action_background|" +
+        "netego_background_gradient_(start|end)|netego_su_four_card_gradient_start|xav_link_blue|" +
+        "rp_default_accent_color|result_bar_active_color|info_dialog_link_color|dialog_button_text|" +
+        "button_text_disabled_color|zero_rating_video_settings_drawer_confirm_background_color|" +
+        "ring_gradient_colour\\d|voting_info_center_background_\\w+|colorGradient(Center|End)|" +
+        "time_indicator_iconic_time|browser_chrome_text_color|cta_highlight_background_color",
+)
+
+/** Those with white text or a white icon on them. */
+private val LEFT_BUTTONS = Regex("\\w+_send_button_\\w+|meta_ai_share_action_background|zero_rating_\\w+|dialog_button_text|cta_highlight_\\w+")
+
+/** What one of [LEFT_COLORS] becomes, and as what it follows the theme. */
+private fun leftColor(name: String, argb: Int): Pair<Int, FrostTone?>? =
+    if (LEFT_BUTTONS.matches(name)) FrostPalette.label(argb)?.let { it to FrostTone.BUTTON }
+    else FrostPalette.leftover(argb)?.let { it to if (FrostPalette.isBright(it)) FrostTone.LINK else null }
+
+/** The same among the theme's values: charts, states, and code in an answer of Meta AI. */
+private val LEFT_ITEM = Regex(
+    "igds_color_(data_visualization_(primary|secondary)|status_(info|neutral|undefined)(_strong|_weak)?|meta_ai_code_\\w+)",
+)
+
+/** Labels and round buttons drawn in a colour of the brand, with something white on it. */
+private val LABEL_FILE = Regex(
+    "reel_badge_label_(prism|subscribers)_background|live_subscribers_label_background|fan_club_badge_background|" +
+        "exclusive_content_audience_selector_crown|exclusive_story_recipient_picker|subscriptions_crown(_badge)?_drawable|" +
+        "snap_picker_new_badge_background|direct_unified_entry_point_nux_background|nav_action_done|" +
+        "story_onsite_first_card_ciq_next_button_bg",
+)
+
+/** Other drawings in those colours. */
+private val LEFT_FILE = Regex(
+    "browser_progress_bar|visual_reply_button(_bold_gradient)?|\\\$meta_ai_orbit__0|meta_gallery_stories_netego_gradient_background",
+)
+
+/** Illustrations, of which the app has only names. The extension's Illustrations knows them by this mark. */
+private val ILLUSTRATION = Regex("(ig|instagram)_illustrations?_.*|instagram_icons_exceptions_illo_.*|empty_state_.*")
+private const val LOADED = "com.facebook.fbui.drawable.custom.AppRedrawableDrawable"
+private const val HANDLE = "fbui:assetServerHandle="
+private const val MARK = "android:tag=\"frostagram\" "
+
 /** Colours that end up in a story, or that stand for something of their own. */
 private val POSTED = Regex("creation|sticker|text_tool|drawing|picker|canvas|qr|caption|transcript")
 
@@ -179,6 +227,7 @@ internal val frostResourcesPatch = resourcePatch {
         themedColors.clear()
 
         var greys = 0
+        var left = 0
         val colors = get("res/values/colors.xml").rewrite(COLOR) { match ->
             val (open, name, value, close) = match.destructured
             var tone: FrostTone? = null
@@ -191,6 +240,11 @@ internal val frostResourcesPatch = resourcePatch {
                     }
                 }
                 GRADIENT_COLOR.matches(name) -> resolve(value)?.let { FrostPalette.brand(it, underText = true) }
+                value.trim().startsWith("#") && LEFT_COLORS.matches(name) -> resolve(value)?.let { leftColor(name, it) }?.let {
+                    left++
+                    tone = it.second
+                    it.first
+                }
                 // By its own value only: a colour that names another one follows that.
                 value.trim().startsWith("#") && !POSTED.containsMatchIn(name) ->
                     resolve(value)?.let { grey ->
@@ -205,7 +259,8 @@ internal val frostResourcesPatch = resourcePatch {
         }
         // Most buttons and fields borrow their grey from the camera's settings.
         if (greys < 15) throw PatchException("Instagram's greys were renamed ($greys found)")
-        if (colors - greys < ACCENT_COLORS.size) throw PatchException("Instagram's palette was renamed ($colors colours found)")
+        if (left < 30) throw PatchException("Instagram's blues were renamed ($left found)")
+        if (colors - greys - left < ACCENT_COLORS.size) throw PatchException("Instagram's palette was renamed ($colors colours found)")
 
         // --- Theme values -----------------------------------------------------------------------
 
@@ -232,6 +287,9 @@ internal val frostResourcesPatch = resourcePatch {
             .filter { it.exists() }) {
             file.rewrite(COLOR) { match ->
                 val (open, name, value, close) = match.destructured
+                if (value.trim().startsWith("#") && LEFT_COLORS.matches(name)) {
+                    return@rewrite resolve(value)?.let { leftColor(name, it) }?.let { open + named(it.first, it.second) + close }
+                }
                 val tone = NIGHT_COLORS[name] ?: return@rewrite null
                 resolve(value)?.let { open + named(FrostPalette.grey(it) ?: it, tone) + close }?.also {
                     elements.merge(tone, 1, Int::plus)
@@ -265,7 +323,8 @@ internal val frostResourcesPatch = resourcePatch {
                 }
                 // These borrow a blue that was replaced above: keep Instagram's own.
                 if (CREATION_ITEM.matches(name)) {
-                    if (value.trim().removePrefix("@color/") !in ACCENT_COLORS) return@map line
+                    val borrowed = value.trim().removePrefix("@color/")
+                    if (borrowed !in ACCENT_COLORS && !LEFT_COLORS.matches(borrowed)) return@map line
                     return@map resolve(value)?.let { line.replaceRange(match.range, open + keptAs(it) + close) } ?: line
                 }
                 val color = when {
@@ -280,6 +339,7 @@ internal val frostResourcesPatch = resourcePatch {
                         resolve(value)?.let {
                             FrostPalette.accent(it, matched = "Light" in style || "primary_button" in name)
                         }?.also { accents++ }
+                    LEFT_ITEM.matches(name) -> resolve(value)?.let { FrostPalette.leftover(it, matched = "Light" in style) }
                     "Dark" in style -> DARK_ITEMS.entries.firstOrNull { it.value.matches(name) }?.key?.let { dark ->
                         tone = dark
                         (REFERENCES[value.trim()] ?: resolve(value)?.let { FrostPalette.grey(it) ?: it })?.also { elements.merge(dark, 1, Int::plus) }
@@ -300,6 +360,8 @@ internal val frostResourcesPatch = resourcePatch {
         // --- Drawings and colours in files of their own ------------------------------------------
 
         val drawings = AtomicInteger()
+        val labels = AtomicInteger()
+        val illustrations = AtomicInteger()
         for (folder in folders.filter { kind(it) == "drawable" || kind(it) == "color" }) {
             // Thousands of small files, each on its own.
             folder.listFiles().orEmpty().filter { it.extension == "xml" }.parallelStream().forEach files@{ file ->
@@ -330,6 +392,23 @@ internal val frostResourcesPatch = resourcePatch {
                     file.writeText(text.replace(CREATION_GREEN, "@color/close_friends_color"))
                     return@files
                 }
+                if (LOADED in text) {
+                    if (ILLUSTRATION.matches(name) && HANDLE in text) {
+                        file.writeText(text.replace(HANDLE, MARK + HANDLE))
+                        illustrations.incrementAndGet()
+                    }
+                    return@files
+                }
+                if (LABEL_FILE.matches(name) || LEFT_FILE.matches(name)) {
+                    val isLabel = LABEL_FILE.matches(name)
+                    val changed = file.rewrite(XML_COLOR) { match ->
+                        val (open, value, close) = match.destructured
+                        resolve(value)?.let { if (isLabel) FrostPalette.label(it) else FrostPalette.leftover(it) }
+                            ?.let { open + named(it, if (isLabel) FrostTone.BUTTON else null) + close }
+                    }
+                    if (changed > 0) labels.incrementAndGet()
+                    return@files
+                }
                 if ("<gradient" !in text) return@files
                 val used = XML_COLOR.findAll(text).mapNotNull { resolve(it.groupValues[2]) }.toSet()
                 // The launch animation is drawn as many thin gradients, each only part of the whole.
@@ -344,6 +423,9 @@ internal val frostResourcesPatch = resourcePatch {
             }
         }
         if (drawings.get() == 0) throw PatchException("Instagram has no gradient drawings")
+        if (labels.get() < 10 || illustrations.get() < 100) {
+            throw PatchException("Instagram's drawings were renamed ($labels labels, $illustrations illustrations)")
+        }
 
         get("res/values/colors.xml").apply {
             val text = readText()

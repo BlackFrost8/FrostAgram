@@ -20,14 +20,12 @@ import java.util.function.Predicate;
  */
 final class Vault extends View {
 
-    /** How high it is without one there to go by, and from where on that has both shelves. In dp. */
-    private static final int HEIGHT_DP = 480, TALL_DP = 400, FINGER_DP = 22;
+    private static final int FINGER_DP = 22;
 
     private final Predicate<Item> which;
     private final boolean loose, moves;
     private final float part;
     private final Runnable onChange;
-    private final int wide, high;
     private final Paint marks = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final int slop;
     private CellarArt art;
@@ -53,9 +51,6 @@ final class Vault extends View {
         this.moves = moves;
         this.part = part;
         this.onChange = onChange;
-        int[] real = CellarScene.lastSize();
-        high = real != null && real[1] >= TALL_DP ? real[1] : HEIGHT_DP;
-        wide = real != null && real[1] >= TALL_DP ? real[0] : CellarScene.vaultWidth(HEIGHT_DP);
         slop = ViewConfiguration.get(context).getScaledTouchSlop();
         marks.setStyle(Paint.Style.STROKE);
         marks.setStrokeCap(Paint.Cap.ROUND);
@@ -256,18 +251,18 @@ final class Vault extends View {
 
     /** Pixels for each of the cellar's own dp. */
     private float scale() {
-        return getHeight() / (float) high;
+        return getHeight() / CellarArt.HIGH;
     }
 
     private float left() {
-        return (getWidth() - wide * scale()) / 2f;
+        return (getWidth() - CellarArt.WIDE * scale()) / 2f;
     }
 
     @Override
     protected void onMeasure(int widthSpec, int heightSpec) {
         int width = MeasureSpec.getSize(widthSpec);
-        float scale = Math.min(getResources().getDisplayMetrics().density * part, width / (float) wide);
-        setMeasuredDimension(width, Math.round(high * scale));
+        float scale = Math.min(getResources().getDisplayMetrics().density * part, width / CellarArt.WIDE);
+        setMeasuredDimension(width, Math.round(CellarArt.HIGH * scale));
     }
 
     @Override
@@ -288,8 +283,9 @@ final class Vault extends View {
     }
 
     private CellarArt paint() {
-        float scale = scale();
-        return new CellarArt(Math.round(wide * scale), getHeight(), scale, QuietChats.awayCount(), Cellar.order(), held, isBuilt(), Cellar.isLit());
+        CellarArt art = new CellarArt(scale(), CellarArt.HIGH, Cellar.order(), held, isBuilt(), Cellar.isLit());
+        art.lightUp(Jars.taken(art.jars()));
+        return art;
     }
 
     @Override
@@ -304,7 +300,7 @@ final class Vault extends View {
         float scale = scale();
         canvas.save();
         canvas.translate(left(), 0f);
-        art.draw(canvas, alive ? (getDrawingTime() % 3_600_000L) / 1000f : 0f);
+        art.draw(canvas, alive ? (getDrawingTime() % 3_600_000L) / 1000f : 0f, CellarArt.WIDE * scale, getHeight());
         canvas.scale(scale, scale);
         float[] spot = chosen == null ? null : art.pose(chosen);
         if (spot != null) {

@@ -112,8 +112,9 @@ final class ToneSettings {
 
     /** What the element looks like: a small cellar, a word, a line, or only the colour. */
     private static final class Sample extends View {
-        static final int VAULT_DP = 216;
-        private static final int JARS = 6;
+        /** How high the cellar is here, and how high it would be for as much of its floor: the mist is over that. */
+        static final int VAULT_DP = 240;
+        private static final float SHOWS_DP = 336f;
         private static final String WORD = "Frost";
 
         final boolean isCellar;
@@ -138,15 +139,12 @@ final class ToneSettings {
         protected void onDraw(Canvas canvas) {
             float density = getResources().getDisplayMetrics().density;
             if (isCellar) {
-                int wide = Settings.dp(getContext(), CellarScene.vaultWidth(VAULT_DP));
                 if (art == null) {
                     if (tone == Tone.STICKERS) Stickers.load(getContext(), this::repaint);
-                    art = new CellarArt(wide, getHeight(), density, JARS,
-                            tone == Tone.STICKERS ? Cellar.order() : Cellar.automatic(), null,
+                    art = new CellarArt(density * VAULT_DP / SHOWS_DP, SHOWS_DP, tone == Tone.STICKERS ? Cellar.order() : Cellar.automatic(), null,
                             tone != Tone.STICKERS || Config.isCellarShown(), tone != Tone.STICKERS || Cellar.isLit());
                 }
-                canvas.translate((getWidth() - wide) / 2f, 0f);
-                art.draw(canvas, 1f);
+                art.draw(canvas, 1f, getWidth(), getHeight());
                 return;
             }
             int color = Tint.color(tone);

@@ -62,7 +62,7 @@ public final class DebugBridge {
 
     private static final String[] ACTIONS = {
             "SET", "GET", "REMOVE", "DUMP", "NAV", "TRACE", "UPDATE", "WHATSNEW", "RESET", "RESTART", "SETTINGS", "PING",
-            "TREE", "INTRO", "CLICK", "TOUCH", "FIELDS", "NETSTATS", "CAPTURE",
+            "TREE", "INTRO", "CLICK", "TOUCH", "FIELDS", "NETSTATS", "CAPTURE", "FLIGHT", "LOOK", "BLUR", "JARS", "OUT",
     };
 
     private static boolean sInstalled;
@@ -234,6 +234,24 @@ public final class DebugBridge {
                 return click(intent);
             case "TOUCH":
                 return touch(intent);
+            case "LOOK":
+                return look(intent);
+            case "BLUR":
+                if (Build.VERSION.SDK_INT < 31 || MessagesPage.page() == null) return "ERROR cannot blur";
+                blur(MessagesPage.page(), MessagesPage.list(), intent.getBooleanExtra("on", true));
+                return "ok";
+            case "OUT": {
+                // The quiet chat with the oldest message, as if it had a jar: out, or back in.
+                java.util.List<String> resting = QuietChats.resting();
+                if (resting.isEmpty()) return "ERROR nobody is quiet";
+                if (!intent.getBooleanExtra("back", false)) return "" + QuietChats.tap(resting.get(resting.size() - 1));
+                QuietChats.onLeft();
+                return "ok";
+            }
+            case "JARS":
+                return CellarScene.jars(intent.getBooleanExtra("glow", true));
+            case "FLIGHT":
+                return flight(intent);
             case "FIELDS":
                 return fields(intent);
             case "UPDATE":
@@ -369,6 +387,79 @@ public final class DebugBridge {
                     .append('\n');
         }
         return out.toString();
+    }
+
+    /**
+     * {@code [--ei rest <ms>] [--ez up true]}: everyone is back in the inbox for that long and then quiet again, to see
+     * {@link QuietFlight} with real chats. The list is blurred until it is over. Only while everyone is quiet.
+     */
+    private static String flight(Intent intent) {
+        final ViewGroup page = MessagesPage.page(), list = MessagesPage.list();
+        if (page == null || list == null || !QuietChats.isEveryone()) return "ERROR no page, or not everyone is quiet";
+        if (Build.VERSION.SDK_INT < 31) return "ERROR cannot blur";
+        final long rest = intent.getIntExtra("rest", 2500);
+        blur(page, list, true);
+        QuietChats.setEveryone(false);
+        android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+        if (intent.getBooleanExtra("up", false)) main.postDelayed(() -> QuietFlight.lift(list), 900L);
+        main.postDelayed(() -> {
+            Log.i(TAG, "flight " + QuietFlight.state(list));
+            blur(page, list, true);
+            QuietChats.setEveryone(true);
+        }, rest);
+        main.postDelayed(() -> Log.i(TAG, "flight " + QuietFlight.state(list)), rest + 700L);
+        main.postDelayed(() -> blur(page, list, false), rest + 4000L);
+        return "ok";
+    }
+
+    /**
+     * {@code --es names <drawable,drawable,…> [--es behind <drawable>] [--ei ms <ms>]}: Instagram's own drawings on the Messages
+     * page for a while, as Instagram loads them, and what your messages are written on. To see their colours without the
+     * pages and chats they are in.
+     */
+    private static String look(Intent intent) {
+        final ViewGroup page = MessagesPage.page();
+        if (page == null) return "ERROR no page";
+        Context context = page.getContext();
+        android.widget.LinearLayout all = new android.widget.LinearLayout(context);
+        all.setOrientation(android.widget.LinearLayout.VERTICAL);
+        all.setGravity(android.view.Gravity.CENTER);
+        all.setBackgroundColor(0xFF000000);
+        String behind = intent.getStringExtra("behind");
+        if (behind != null) all.setBackground(context.getDrawable(drawable(context, behind)));
+        android.graphics.drawable.GradientDrawable bubble = new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, FrostColors.chatColors());
+        bubble.setCornerRadius(Settings.dp(context, 20));
+        android.widget.TextView text = new android.widget.TextView(context);
+        text.setText("One of your messages");
+        text.setTextColor(0xFFFFFFFF);
+        text.setTextSize(16f);
+        text.setPadding(Settings.dp(context, 16), Settings.dp(context, 60), Settings.dp(context, 16), Settings.dp(context, 60));
+        text.setBackground(bubble);
+        all.addView(text, new android.widget.LinearLayout.LayoutParams(-2, -2));
+        StringBuilder out = new StringBuilder();
+        for (String name : intent.getStringExtra("names").split(",")) {
+            int id = drawable(context, name);
+            out.append(name).append(id == 0 ? " missing; " : " ok; ");
+            if (id == 0) continue;
+            android.widget.ImageView picture = new android.widget.ImageView(context);
+            picture.setImageDrawable(context.getDrawable(id));
+            all.addView(picture, new android.widget.LinearLayout.LayoutParams(Settings.dp(context, 110), Settings.dp(context, 110)));
+        }
+        page.addView(all, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> page.removeView(all), intent.getIntExtra("ms", 6000));
+        return out.toString();
+    }
+
+    private static int drawable(Context context, String name) {
+        int id = context.getResources().getIdentifier(name, "drawable", context.getPackageName());
+        return id != 0 ? id : context.getResources().getIdentifier(name, "drawable", "com.instagram.android");
+    }
+
+    private static void blur(ViewGroup page, View list, boolean on) {
+        android.graphics.RenderEffect blur = on ? android.graphics.RenderEffect.createBlurEffect(22f, 22f, android.graphics.Shader.TileMode.CLAMP) : null;
+        list.setRenderEffect(blur);
+        for (int i = 0; i < page.getChildCount(); i++) if (page.getChildAt(i) instanceof QuietFlight) page.getChildAt(i).setRenderEffect(blur);
     }
 
     /**

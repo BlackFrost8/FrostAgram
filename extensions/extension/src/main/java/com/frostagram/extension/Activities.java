@@ -64,6 +64,7 @@ final class Activities {
                 resumed = new WeakReference<>(a);
                 UsageClock.onResumed();
                 QuietChats.follow();
+                MessagesPage.onScreen(a);
             }
             @Override public void onActivityPaused(Activity a) {
                 Tint.onLeft(a);

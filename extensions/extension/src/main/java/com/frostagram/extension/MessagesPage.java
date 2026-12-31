@@ -1,5 +1,6 @@
 package com.frostagram.extension;
 
+import android.app.Activity;
 import android.content.Context;
 import android.content.res.Configuration;
 import android.graphics.Rect;
@@ -31,6 +32,10 @@ final class MessagesPage {
     private static final int[] AT = new int[2];
     private static final int LIST_FADE_DP = 24;
 
+    /** For another screen to slide over the page. */
+    private static final long COVERS_MS = 500L;
+    /** The inbox's list was built again since the page was last put in order. */
+    private static volatile boolean sListed;
     /** What the inbox's latest list held. */
     private static volatile boolean sSearching;
     private static volatile int sChats = -1;
@@ -43,7 +48,8 @@ final class MessagesPage {
     private static WeakReference<ViewGroup> sList = new WeakReference<>(null);
     private static WeakReference<DayCard> sCard = new WeakReference<>(null);
     private static WeakReference<CellarScene> sCellar = new WeakReference<>(null);
-    private static WeakReference<CellarFade> sFade = new WeakReference<>(null);
+    private static WeakReference<CellarGlide> sGlide = new WeakReference<>(null);
+    private static WeakReference<QuietFlight> sFlight = new WeakReference<>(null);
     private static boolean sRecolored;
     /** Instagram's round "+" after the last chat, while it is out of sight. */
     private static WeakReference<View> sMore = new WeakReference<>(null);
@@ -71,6 +77,7 @@ final class MessagesPage {
     static void onInboxList(int chats, boolean notes) {
         sSearching = false;
         sChats = chats;
+        sListed = true;
         if (!notes) NotesButton.forget();
         updateSoon();
     }
@@ -147,15 +154,29 @@ final class MessagesPage {
             if (wantsCellar && cellar == null) {
                 cellar = new CellarScene(context);
                 page.addView(cellar, indexOf(page, list) + 1, cellar.placement());
-                keep(page, sFade.get(), false);
-                CellarFade fade = new CellarFade(context, cellar);
-                page.addView(fade, page.indexOfChild(cellar) + 1, CellarFade.placement());
-                cellar.fadeWith(fade);
-                sFade = new WeakReference<>(fade);
+                keep(page, sGlide.get(), false);
+                CellarGlide glide = new CellarGlide(context, cellar);
+                page.addView(glide, page.indexOfChild(cellar) + 1, CellarGlide.placement());
+                cellar.glideWith(glide);
+                sGlide = new WeakReference<>(glide);
             }
-            if (cellar == null && sFade.get() != null) sFade = new WeakReference<>(keep(page, sFade.get(), false));
+            if (cellar == null && sGlide.get() != null) sGlide = new WeakReference<>(keep(page, sGlide.get(), false));
             if (sCellar.get() != cellar) sCellar = new WeakReference<>(cellar);
-            if (cellar != null) cellar.update(resting, built);
+            if (cellar != null) {
+                cellar.update(resting, built);
+                if (sListed) cellar.fill();
+            }
+            sListed = false;
+
+            // Chats on their way there, over all of it.
+            QuietFlight flight = keep(page, sFlight.get(), wantsCellar && built);
+            if (wantsCellar && built && flight == null) {
+                flight = new QuietFlight(context);
+                page.addView(flight, page.indexOfChild(sGlide.get()) + 1, CellarGlide.placement());
+            }
+            if (sFlight.get() != flight) sFlight = new WeakReference<>(flight);
+            if (flight == null) QuietFlight.forget();
+            else flight.update();
             hideMore(list, resting > 0 && QuietChats.isEveryone() && !sSearching);
 
             NotesButton.update(page);
@@ -193,6 +214,7 @@ final class MessagesPage {
         if (page == null || list == null || !isOnScreen(page)) {
             // Nothing may stay open on a page that is no longer on screen.
             PageSheet.closeNow();
+            if (page != null) QuietChats.onLeft();
             return;
         }
         // Rows leave under the header softly instead of being cut off there. Only while there
@@ -216,6 +238,7 @@ final class MessagesPage {
                 ? sChats >= 0 && list.getChildAt(0).getTop() >= 0 : sChats == 0);
         int gap = Settings.dp(page.getContext(), 8);
         int top = fits ? bottomOf(list, page) + gap : 0;
+        if (fits && stories instanceof StoriesTrayRow.Host && stories.getParent() == list) top += ((StoriesTrayRow.Host) stories).yetToGrow();
         // One that was only just put there takes no room yet.
         if (card != null && card.getHeight() > 0) {
             boolean cardFits = fits;
@@ -230,6 +253,8 @@ final class MessagesPage {
         }
         boolean calm = !sSearching && (list.getChildCount() == 0 || list.getChildAt(0).getTop() >= 0);
         if (cellar != null) cellar.showBetween(fits, top, sFloor - gap, calm);
+        QuietFlight flight = sFlight.get();
+        if (flight != null) flight.place(list);
     }
 
     /**
@@ -246,18 +271,48 @@ final class MessagesPage {
         if (more != before) sMore = new WeakReference<>(more);
     }
 
-    /** The bottom of the last row of a list, within the page. */
-    private static int bottomOf(ViewGroup list, ViewGroup page) {
-        int bottom = 0;
+    /** The row of a list that has only that "+" in it, out of sight, or null. */
+    static View moreRow(ViewGroup list) {
         View more = sMore.get();
         while (more != null && more.getParent() != list) {
             more = more.getParent() instanceof View ? (View) more.getParent() : null;
         }
+        return more;
+    }
+
+    /** Where the list ends for now, or 0. */
+    static int listEnd() {
+        ViewGroup page = sPage.get(), list = sList.get();
+        return page == null || list == null ? 0 : bottomOf(list, page);
+    }
+
+    /** The bottom of the last row of a list, within the page. */
+    private static int bottomOf(ViewGroup list, ViewGroup page) {
+        int bottom = 0;
+        View more = moreRow(list);
         for (int i = 0; i < list.getChildCount(); i++) {
             View row = list.getChildAt(i);
             if (row != more && row.getVisibility() != View.GONE) bottom = Math.max(bottom, row.getBottom());
         }
         return bottom + topIn(list, page);
+    }
+
+    /** This screen of the app is in front now. Another one than the page's, like a chat, has it left as soon as it covers it. */
+    static void onScreen(Activity activity) {
+        ViewGroup page = sPage.get();
+        if (page != null && Activities.unwrap(page.getContext()) != activity) page.postDelayed(QuietChats::onLeft, COVERS_MS);
+    }
+
+    static QuietFlight flight() {
+        return sFlight.get();
+    }
+
+    static ViewGroup page() {
+        return sPage.get();
+    }
+
+    static ViewGroup list() {
+        return sList.get();
     }
 
     /** The part of the page that holds the list right now, or null. */

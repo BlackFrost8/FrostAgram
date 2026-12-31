@@ -21,7 +21,7 @@ private val LAYERS = mapOf(
 @Suppress("unused")
 val appIconPatch = resourcePatch(
     name = "FrostAgram icon",
-    description = "Replaces the launcher icon with FrostAgram's snowflake camera.",
+    description = "Replaces the launcher icon with FrostAgram's lantern.",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_INSTAGRAM)

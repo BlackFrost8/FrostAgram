@@ -14,6 +14,7 @@ SRC = ROOT / "extensions/extension/src/main/java/com/frostagram/extension"
 HARNESS = r'''
 package com.frostagram.extension;
 import java.util.*;
+import java.util.function.Predicate;
 public class Harness {
     static void check(String what, boolean ok) { if (!ok) throw new AssertionError(what); }
 
@@ -140,26 +141,25 @@ public class Harness {
 
     /** The cellar shown where quiet chats would be. */
     static void cellar() {
-        for (int resting = 0; resting < 60; resting++) {
-            int[] jars = Cellar.shelves(resting, 6, 4), more = Cellar.shelves(resting, 7, 7, 4);
-            check("two shelves: " + resting, more[0] + more[1] + more[2] == Math.min(resting, 18)
-                    && more[0] <= 7 && more[1] <= 7 && more[2] <= 4 && more[0] >= more[1] && more[1] >= more[2]);
-            check("a jar each, as long as they fit: " + resting, jars[0] + jars[1] == Math.min(resting, 10));
-            check("no shelf overfull: " + resting, jars[1] >= 0 && jars[0] <= 6 && jars[1] <= 4 && jars[0] >= jars[1]);
-        }
-        check("the first one stands on the shelf", Cellar.shelves(1, 6, 4)[0] == 1 && Arrays.equals(Cellar.shelves(4, 7, 7, 4), new int[]{2, 1, 1}));
         check("no room", Cellar.vaultHeight(-50) == 0 && Cellar.vaultHeight(100) == 0 && Cellar.vaultHeight(167) == 0);
         int last = 0;
         for (int room = 0; room < 900; room++) {
             int height = Cellar.vaultHeight(room);
             check("fits: " + room, height == 0 || height >= 144 && height <= 540 && height <= room - 24);
-            int width = Cellar.vaultWidth(height);
-            check("as wide as a phone at most", width >= 264 && width <= 384);
-            check("clear of the buttons in the corner: " + room, height > 380 || width == 264);
             check("grows with the room", height >= last);
             last = height;
         }
-        check("all of it", last == 540 && Cellar.vaultWidth(504) == 384);
+        check("all of it", last == 540);
+        // One drawing for all of them, so that there is a size for every moment on the way from one to another.
+        check("as it is drawn", Cellar.scale(Cellar.HIGH) == 1f && Cellar.WIDE == 384f);
+        float each = Cellar.scale(301f) - Cellar.scale(300f);
+        for (float high = 144f; high < 540f; high++) {
+            float scale = Cellar.scale(high), ground = Cellar.TOP + (Cellar.GROUND - Cellar.TOP) * scale;
+            check("evenly bigger: " + high, each > 0f && Math.abs(Cellar.scale(high + 1f) - scale - each) < 0.0001f);
+            check("the upper shelf is in sight: " + high, Cellar.TOP + (Cellar.WALL + 0.47f * (Cellar.GROUND - Cellar.TOP - Cellar.WALL)) * scale < high - 40f);
+            check("the ground too, but in a very low one: " + high, high < 240f || ground < high - 10f);
+            check("the floor goes on to the lower end: " + high, Cellar.TOP + (Cellar.HIGH - Cellar.TOP) * scale > high - 7f);
+        }
         check("said aloud", Cellar.describe(true, 48, "Focus is on").equals("48 quiet chats. Focus is on. Open your day")
                 && Cellar.describe(false, 1, null).equals("1 quiet chat. Open your day")
                 && Cellar.describe(true, 0, null).equals("Cellar. Open your day")
@@ -215,14 +215,28 @@ public class Harness {
         check("wider than the row", Texts.shift(0, 1, 400, 0, 474, 0) == 0);
     }
 
-    /** The cellar changes again while it is still on its way from one shape to the other: it goes on from where it is. */
+    /** The cellar goes from one place to another, and may have to go somewhere else on the way there. */
     static void change() {
         check("from here to there", Texts.ease(0f) == 0f && Texts.ease(1f) == 1f && Texts.ease(0.5f) == 0.5f && Texts.ease(0.1f) < 0.05f);
-        for (float at = 0f; at < 0.71f; at += 0.1f) {
-            float way = Texts.ease(at), here = 300f + (120f - 300f) * way, from = Texts.origin(here, 500f, way);
-            check("no jump at " + at, Math.abs(from + (500f - from) * way - here) < 0.05f);
+        float last = 300f;
+        for (int i = 0; i <= 100; i++) {
+            float at = i / 100f, here = Texts.glide(300f, 120f, 0f, at);
+            check("as a chat does: " + at, Math.abs(here - (300f - 180f * Texts.ease(at))) < 0.001f);
+            check("one way only, a little at a time: " + at, here <= last && last - here < 2.8f);
+            check("as fast as it says: " + at, Math.abs((Texts.glide(300f, 120f, 0f, at + 0.001f) - Texts.glide(300f, 120f, 0f, at - 0.001f)) / 0.002f - Texts.pace(300f, 120f, 0f, at)) < 0.5f);
+            last = here;
         }
-        check("nothing left to go", Texts.origin(80f, 90f, 1f) == 90f);
+        for (float at = 0.05f; at < 1f; at += 0.1f) for (float to : new float[]{60f, 200f, 420f}) {
+            // Half the time is left: it is as fast as before, and where it was.
+            float here = Texts.glide(300f, 120f, 0f, at), pace = Texts.pace(300f, 120f, 0f, at) * 0.5f;
+            check("no jump at " + at, Texts.glide(here, to, pace, 0f) == here);
+            check("no jolt at " + at, Math.abs(Texts.pace(here, to, pace, 0f) - pace) < 0.001f);
+            check("it gets there", Math.abs(Texts.glide(here, to, pace, 1f) - to) < 0.001f && Math.abs(Texts.pace(here, to, pace, 1f)) < 0.001f);
+            for (float on = 0f; on <= 1f; on += 0.02f) {
+                float now = Texts.glide(here, to, pace, on);
+                check("not far past it: " + at + " " + to, now > Math.min(here, to) - 24f && now < Math.max(here, to) + 24f);
+            }
+        }
     }
 
     static long pack(int argb) { return (long) argb << 32; }
@@ -251,6 +265,82 @@ public class Harness {
         check("not with the switch off", Colors.fieldColor(pack(0xFF25282D)) == pack(0xFF25282D));
     }
 
+    /** A chat on its way into the cellar. */
+    static void flight() {
+        check("starts where it was", Flights.depth(0) == 0f && Flights.scale(0f) == 1f && Flights.fall(0f) == 0f && Flights.seen(0f) == 1f);
+        check("ends in the jar", Flights.depth(780) == 1f && Flights.fall(1f) == 1f && Flights.seen(1f) < 0.001f && Flights.scale(1f) > 0.1f);
+        check("stays there", Flights.depth(5000) == 1f && Flights.flash(5000) == 0f);
+        check("to be seen until shortly before", Flights.seen(0.8f) == 1f && Flights.fall(0.86f) > 0.75f);
+        check("not before it starts", Flights.depth(-90) == 0f && Flights.flash(-90) == 0f && Flights.flash(0) == 0f);
+        check("light as it gets there", Flights.flash(980) > 0.9f);
+        for (long time = 0; time <= 780; time += 60) {
+            check("as far on its way as the cellar", Flights.depth(time) == Texts.ease(time / (float) Flights.TAKES));
+        }
+        float last = 0f;
+        for (long time = 0; time <= 780; time += 30) {
+            float at = Flights.fall(Flights.depth(time));
+            check("only ever down", at >= last && at <= Flights.depth(time) + 0.0001f);
+            last = at;
+        }
+    }
+
+    /** How high the row of the stories is: 382 pixels in Instagram, a picture down to 316, 2.8125 pixels to a dp. */
+    static void rowHeight() {
+        check("names stay", Texts.high(382, 0, 28, 8, 11, false) == 346);
+        check("no room for a name that is not there", Texts.high(382, 316, 28, 8, 11, true) == 299);
+        check("not measured", Texts.high(382, 0, 28, 8, 11, true) == 346);
+        check("never higher than with names", Texts.high(320, 316, 28, 8, 11, true) == 284);
+    }
+
+    static String chats(Map<Integer, String> jars) { return Jars.write(jars); }
+
+    /** Who is in which jar. */
+    static void jars() {
+        List<Integer> three = Arrays.asList(3, 4, 17), four = Arrays.asList(3, 4, 5, 17);
+        List<String> known = new ArrayList<>(Arrays.asList("u:1", "u:2", "t:3", "u:4", "u:5"));
+        Predicate<String> all = chat -> true, loaded = known::contains;
+        Map<Integer, String> none = new TreeMap<>();
+        check("nobody of the last day", Jars.fill(Jars.read("3=u:1 4=u:2"), three, Arrays.asList(), chat -> chat.equals("u:2"), loaded).equals(Jars.read("4=u:2")));
+        Map<Integer, String> now = Jars.fill(none, three, Arrays.asList("u:1", "u:2", "t:3", "u:4"), all, loaded);
+        check("the latest ones have one: " + chats(now), chats(now).equals("3=u:1 4=u:2 17=t:3"));
+        check("another order moves nobody", Jars.fill(now, three, Arrays.asList("u:4", "t:3", "u:2", "u:1"), all, loaded).equals(now));
+        check("kept", Jars.read(chats(now)).equals(now) && Jars.read("").isEmpty() && Jars.read(null).isEmpty() && chats(Jars.read("x=1 =u:1 5= 4=u:2")).equals("4=u:2"));
+        // Out for a message: nobody else gets its jar.
+        check("it keeps its jar", Jars.fill(now, three, Arrays.asList("u:1", "t:3", "u:4"), all, loaded).equals(now));
+        check("and is back in it", Jars.enter(now, three, Arrays.asList("u:2", "u:1", "t:3", "u:4"), loaded, "u:2").equals(now));
+        Map<Integer, String> next = Jars.enter(now, three, Arrays.asList("u:5", "u:2", "u:1", "t:3", "u:4"), loaded, "u:5");
+        check("a new one in the place of the one left alone the longest: " + chats(next), chats(next).equals("3=u:1 4=u:2 17=u:5"));
+        check("not in that of one who is out", chats(Jars.enter(now, three, Arrays.asList("u:5", "u:2", "u:1"), loaded, "u:5")).equals("3=u:5 4=u:2 17=t:3"));
+        check("one more jar", chats(Jars.enter(now, four, Arrays.asList("u:5", "u:2", "u:1", "t:3"), loaded, "u:5")).equals("3=u:1 4=u:2 5=u:5 17=t:3"));
+        check("no longer quiet", chats(Jars.fill(now, three, Arrays.asList("u:2", "t:3"), chat -> !chat.equals("u:1"), loaded)).equals("4=u:2 17=t:3"));
+        // A small vault does not have all of them for a while, and one that was taken away never again.
+        check("still there later", Jars.fill(now, Arrays.asList(3, 4), Arrays.asList("u:1", "u:2", "t:3"), all, loaded).equals(now));
+        check("its jar is gone", chats(Jars.fill(now, Arrays.asList(3, 4, 5), Arrays.asList("u:1", "u:2", "t:3"), all, loaded)).equals("3=u:1 4=u:2 5=t:3"));
+        check("another account's", chats(Jars.fill(Jars.read("3=u:8 4=u:9"), three, Arrays.asList("u:1", "u:2"), all, loaded)).equals("3=u:2 4=u:9 17=u:1"));
+        check("nobody is in two", Jars.enter(Jars.read("9=u:5"), three, Arrays.asList("u:5"), loaded, "u:5").size() == 1);
+        for (int many = 1; many < 12; many++) check("one there is", Jars.any("u:123456", many) >= 0 && Jars.any("u:123456", many) < many);
+
+        long day = 86_400_000L, at = 1_798_700_000_000L;
+        check("a day old", Jars.isOver(at, at + day) && !Jars.isOver(at, at + day - 1) && Jars.isOver(at * 1000L, at + day)
+                && !Jars.isOver(at * 1000L, at + day - 1) && Jars.isOver(at / 1000L, at + day) && !Jars.isOver(at / 1000L, at + day / 2));
+        check("of the last day", Jars.isRecent(at, at + day - 1) && !Jars.isRecent(at, at + day) && Jars.isRecent(at * 1000L, at + 5));
+        check("not known", !Jars.isOver(0L, at) && !Jars.isRecent(0L, at));
+        // The clock of this computer, for what asks for it.
+        long today = System.currentTimeMillis();
+        QuietChats.times.put("u:1", today - 1000L);
+        QuietChats.times.put("u:2", (today - 2 * day) * 1000L);
+        QuietChats.times.put("t:3", (today - day / 2) * 1000L);
+        QuietChats.times.put("u:4", 0L);
+        Jars.fill(three);
+        check("only those with a message of the last day: " + Jars.in(3) + Jars.in(4) + Jars.in(17), "u:1".equals(Jars.in(3)) && "t:3".equals(Jars.in(4)) && Jars.in(17) == null);
+        check("those are lit", Jars.taken(three).equals(new HashSet<>(Arrays.asList(3, 4))));
+        check("an older one goes into the dark", Jars.enter("u:2", three) == 0 && Jars.enter("u:4", three) == 0 && Jars.of("u:2") == 0);
+        check("a later one into its jar", Jars.enter("t:3", three) == 4);
+        QuietChats.times.put("u:1", today - day - 1000L);
+        Jars.fill(three);
+        check("a day later it is empty", Jars.in(3) == null && "t:3".equals(Jars.in(4)) && Jars.taken(three).equals(new HashSet<>(Arrays.asList(4))));
+    }
+
     public static void main(String[] args) {
         frost();
         clock();
@@ -261,6 +351,9 @@ public class Harness {
         row();
         change();
         cellar();
+        flight();
+        rowHeight();
+        jars();
         System.out.println("OK");
     }
 }
@@ -283,6 +376,10 @@ STUBS = {
     "Tint.java": "package com.frostagram.extension; class Tint { static int themed(Tone t, int c) { return c; } static boolean isPicked(int c) { return false; } static int bubble() { return 0xFF181F1F; } }",
     "Tone.java": "package com.frostagram.extension; enum Tone { SHEET, FIELD, TAB }",
     "SystemClock.java": "package android.os; public class SystemClock { public static long elapsedRealtime() { return 0; } }",
+    # What it says is test_quiet_chats.py's.
+    "QuietChats.java": "package com.frostagram.extension; import java.util.*; class QuietChats { static final Map<String, Long> times = new LinkedHashMap<>();"
+                       "static List<String> resting() { return new ArrayList<>(times.keySet()); }"
+                       "static boolean isKept(String id) { return true; } static boolean isKnown(String id) { return true; } static long activityOf(String id) { return times.containsKey(id) ? times.get(id) : 0L; } }",
 }
 
 
@@ -322,14 +419,15 @@ class MessagesPageTests(unittest.TestCase):
             today = (SRC / "TodaySheet.java").read_text(encoding="utf-8")
             art = (SRC / "FrostArt.java").read_text(encoding="utf-8")
             top = (SRC / "InboxTop.java").read_text(encoding="utf-8")
-            fade = (SRC / "CellarFade.java").read_text(encoding="utf-8")
+            glide = (SRC / "CellarGlide.java").read_text(encoding="utf-8")
             texts = [re.search(pattern, source, re.S).group(0) for source, pattern in (
                 (today, r"static String goalText\(.*?\n    \}"),
                 (today, r"static String shortTime\(.*?\n    \}"),
                 (art, r"static Boolean isBrand\(int\[\].*?\n    \}"),
                 ((SRC / "StoriesTrayRow.java").read_text(encoding="utf-8"), r"static int shift\(int others.*?\n        \}"),
+                ((SRC / "StoriesTrayRow.java").read_text(encoding="utf-8"), r"static int high\(int full.*?\n        \}"),
                 (top, r"static int across\(.*?\n    \}"), (top, r"static String describe\(.*?\n    \}"),
-                (fade, r"static float ease\(.*?\n    \}"), (fade, r"static float origin\(.*?\n    \}"))]
+                (glide, r"static float ease\(.*?\n    \}"), (glide, r"static float glide\(.*?\n    \}"), (glide, r"static float pace\(.*?\n    \}"))]
             (build / "Texts.java").write_text(
                 "package com.frostagram.extension; import android.graphics.Color; class Texts {\n"
                 + "\n".join(texts) + "\n}", encoding="utf-8")
@@ -343,14 +441,25 @@ class MessagesPageTests(unittest.TestCase):
                 "package com.frostagram.extension; class Presses {\n" + "\n".join(moves) + "\n}", encoding="utf-8")
             scene = (SRC / "CellarScene.java").read_text(encoding="utf-8")
             rooms = [re.search(pattern, scene, re.S).group(0) for pattern in (
-                r"private static final int NARROW_DP = [^;]+;",
-                r"private static final int WIDER_FROM_DP = [^;]+;",
-                r"static int vaultWidth\(.*?\n    \}",
+                r"private static final int LOWEST_DP = [^;]+;",
                 r"static String describe\(.*?\n    \}",
-                r"static int vaultHeight\(.*?\n    \}",
-                r"static int\[\] shelves\(.*?\n    \}")]
+                r"static int vaultHeight\(.*?\n    \}")]
+            art = (SRC / "CellarArt.java").read_text(encoding="utf-8")
+            rooms += [re.search(pattern, art, re.S).group(0).replace("private ", "") for pattern in (
+                r"private static final float WALL = [^;]+;", r"static final float WIDE = [^;]+;", r"private static final float GROUND = [^;]+;",
+                r"private static final float GIVES = [^;]+;", r"static float scale\(float high\).*?\n    \}")]
             (build / "Cellar.java").write_text(
                 "package com.frostagram.extension; class Cellar {\n" + "\n".join(rooms) + "\n}", encoding="utf-8")
+            flight = (SRC / "QuietFlight.java").read_text(encoding="utf-8")
+            ways = [re.search(pattern, flight, re.S).group(0) for pattern in (
+                r"(?<=private )static final long TAKES = [^;]+;", r"private static final float SMALL = [^;]+;",
+                r"static float depth\(.*?\n    \}", r"static float fall\(.*?\n    \}",
+                r"static float scale\(.*?\n    \}", r"static float seen\(.*?\n    \}", r"static float flash\(.*?\n    \}")]
+            changes = re.search(r"static final long TAKES_MS = ([^;]+);", glide).group(1)
+            (build / "Flights.java").write_text(
+                "package com.frostagram.extension; class Flights {\n"
+                + "\n".join(ways).replace("CellarGlide.ease(", "Texts.ease(").replace("CellarGlide.TAKES_MS", changes) + "\n}", encoding="utf-8")
+            (build / "Jars.java").write_text((SRC / "Jars.java").read_text(encoding="utf-8"), encoding="utf-8")
             (build / "Harness.java").write_text(HARNESS, encoding="utf-8")
             for name, text in STUBS.items():
                 (build / name).write_text(text, encoding="utf-8")

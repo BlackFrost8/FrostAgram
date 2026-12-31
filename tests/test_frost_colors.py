@@ -22,10 +22,44 @@ public class Harness {
         return Math.round(h[0] * 360);
     }
     static void check(String what, boolean ok) { if (!ok) throw new AssertionError(what); }
+    /** How light a colour is, as contrast is measured. */
+    static double light(int c) {
+        double out = 0;
+        double[] part = {0.0722, 0.7152, 0.2126};
+        for (int i = 0; i < 3; i++) {
+            double v = (c >> 8 * i & 255) / 255.0;
+            out += part[i] * (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+        }
+        return out;
+    }
     static void same(String color) {
         check(color + " changed", FrostColors.ringColor(color) == android.graphics.Color.parseColor(color));
     }
     public static void main(String[] args) {
+        // Your messages: three steps from dark to lighter, and white stays readable on all of them.
+        int[] mine = FrostColors.chatColors();
+        check("three steps", mine.length == 3 && mine[1] == (0xFF000000 | Tone.MINE.base));
+        for (int i = 0; i < 3; i++) {
+            check("one after the other", mine[i] == FrostColors.chatColor(new int[]{0xFFD300C5, 0xFF7638FA, 0xFF4A5DF9}[i]));
+            check("from dark to light", i == 0 || light(mine[i]) > light(mine[i - 1]));
+            check("white text on step " + i, 1.05 / (light(mine[i]) + 0.05) >= 4.2);
+            check("the hue of the buttons, not Instagram's blue", hue(mine[i]) >= 186 && hue(mine[i]) <= 194);
+            int vivid = Shade.of(mine[i], Shade.CYAN, true);
+            check("with Vibrancy", hue(vivid) >= 186 && hue(vivid) <= 194 && 1.05 / (light(vivid) + 0.05) >= 4.2);
+        }
+        check("see-through", FrostColors.chatColor(0x80D300C5) >>> 24 == 0x80);
+        // A theme somebody picked for a chat.
+        for (int color : new int[]{0xFFFF0169, 0xFF0095F6, 0xFFFFFFFF, 0xFF000000, 0xFF25D366, 0}) check("a picked theme", FrostColors.chatColor(color) == color);
+        Tint.own.put(Tone.MINE, 0xFF8A2BE2);
+        for (int color : FrostColors.chatColors()) check("a colour of their own", hue(color) >= 262 && hue(color) <= 282);
+        Tint.own.clear();
+        // Illustrations: every colour of the brand and blue becomes cyan and keeps how light and strong it is.
+        for (int color : new int[]{0xFFD300C5, 0xFF7638FA, 0xFFFF0169, 0xFFFF7A00, 0xFFFFD600, 0xFF4A5DF9, 0xFF0064E0}) {
+            int out = Drawn.cyan(color);
+            check("drawn " + Integer.toHexString(color), hue(out) == 180 && Math.max(color >> 16 & 255, Math.max(color >> 8 & 255, color & 255)) == (out & 255));
+        }
+        for (int color : new int[]{0xFFFFFFFF, 0xFF000000, 0xFF25292E, 0xFFF3F5F7, 0xFF58C322, 0, 0x00FF0169}) check("stays", Drawn.cyan(color) == color);
+
         // Today's gradient and the older one, from yellow to purple: from light to pure cyan, never teal.
         for (String[] ring : new String[][]{
                 {"#FFD600", "#FF7A00", "#FF0169", "#D300C5", "#7638FA"},
@@ -138,6 +172,10 @@ class FrostColorsTests(unittest.TestCase):
             (folder / "Shade.java").write_text(SHADE.read_text(encoding="utf-8"), encoding="utf-8")
             (folder / "Tint.java").write_text(TINT, encoding="utf-8")
             (folder / "FrostColors.java").write_text(SOURCE.read_text(encoding="utf-8"), encoding="utf-8")
+            drawn = SOURCE.with_name("Illustrations.java").read_text(encoding="utf-8")
+            (folder / "Drawn.java").write_text("package com.frostagram.extension; class Drawn { "
+                + re.search(r"private static final float LEAST = [^;]+;", drawn).group(0)
+                + re.search(r"static int cyan\(.*?\n    \}", drawn, re.S).group(0) + " }", encoding="utf-8")
             subprocess.run([tool("javac"), "-d", str(folder), *map(str, folder.glob("*.java"))], check=True)
             subprocess.run([tool("java"), "-cp", str(folder), "com.frostagram.extension.Harness"], check=True)
 

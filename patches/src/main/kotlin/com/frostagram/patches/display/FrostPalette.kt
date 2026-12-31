@@ -31,6 +31,9 @@ internal object FrostPalette {
     /** Blues at least this light are drawn on black, as text or marks. */
     private const val ON_BLACK = 0.2
 
+    /** The same for purple and pink, which are darker colours. */
+    private const val PINK_ON_BLACK = 0.09
+
     /** Cyan for a colour of the brand gradient, purple to yellow; null for any other colour. */
     fun brand(argb: Int, underText: Boolean = false): Int? {
         val ramp = if (underText) DEEP_RAMP else RAMP
@@ -72,14 +75,41 @@ internal object FrostPalette {
         val (hue, saturation, _) = hsv(argb)
         if (saturation < 0.2 || hue < 195 || hue > 255) return null
         val target = luminance(argb)
-        if (!matched && target >= ON_BLACK) return alpha or (BRIGHT and 0xFFFFFF)
+        return if (!matched && target >= ON_BLACK) alpha or (BRIGHT and 0xFFFFFF) else alpha or asLightAs(target)
+    }
+
+    /** The cyan that is this light. */
+    private fun asLightAs(target: Double): Int {
         var low = 0.0
         var high = 2.0
         repeat(30) {
             val middle = (low + high) / 2
             if (luminance(cyan(middle)) < target) low = middle else high = middle
         }
-        return alpha or cyan(high)
+        return cyan(high)
+    }
+
+    /**
+     * Cyan for anything from Instagram's blue to its pink, null for any other colour. Unlike [brand] it keeps
+     * what is dark as dark as it was: the purple a page fades into, say.
+     */
+    fun leftover(argb: Int, matched: Boolean = false): Int? {
+        accent(argb, matched)?.let { return it }
+        val (hue, saturation, _) = hsv(argb)
+        if (saturation < 0.3 || hue < 255 || hue > 345) return null
+        val target = luminance(argb)
+        val rgb = if (!matched && target >= PINK_ON_BLACK) BRIGHT and 0xFFFFFF else asLightAs(target)
+        return (argb and 0xFF000000.toInt()) or rgb
+    }
+
+    /** What [leftover] is for where something white is drawn on it. */
+    fun label(argb: Int): Int? = leftover(argb)?.let { (argb and 0xFF000000.toInt()) or (DEEP and 0xFFFFFF) }
+
+    fun isBright(argb: Int) = argb and 0xFFFFFF == BRIGHT and 0xFFFFFF
+
+    /** Pure cyan for a step of a gradient that runs on into blue, null for any other colour. */
+    fun step(argb: Int): Int? = brand(argb) ?: hsv(argb).let { (hue, saturation, value) ->
+        if (hue in 195.0..255.0 && saturation >= 0.4 && value >= 0.6) (argb and 0xFF000000.toInt()) or (BRIGHT and 0xFFFFFF) else null
     }
 
     /**

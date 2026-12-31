@@ -578,6 +578,89 @@ public class Harness {
         QuietChats.setQuiet(QuietChats.quietChats().get(0), false);
     }
 
+    /** A chat that leaves the list for the quiet ones is shown on its way there, and so is one that is back. */
+    static void flights() {
+        QuietChats.onThread(ANNA, false, 300, "");
+        QuietChats.onThread(BEN, false, 300, "");
+        QuietChats.onThread(GROUP, false, 300, "");
+        inbox();
+        inbox();
+        int calls = QuietFlight.calls;
+        inbox();
+        check("nothing moves in a list that stays the same", QuietFlight.calls == calls + 1 && QuietFlight.gone.isEmpty() && QuietFlight.back == null);
+        QuietChats.setQuiet(find("Anna"), true);
+        inbox();
+        check("a chat goes", QuietFlight.gone.equals(Arrays.asList("u:1")) && QuietFlight.back == null);
+        inbox();
+        check("once", QuietFlight.gone.isEmpty());
+        QuietChats.onThread(ANNA, true, 310, "");
+        inbox();
+        check("it is back with a message", QuietFlight.gone.isEmpty() && QuietFlight.back.equals("u:1"));
+        inbox();
+        check("once as well", QuietFlight.back == null);
+        QuietChats.onThread(ANNA, false, 310, "");
+        inbox();
+        check("and goes when that was read", QuietFlight.gone.equals(Arrays.asList("u:1")));
+        QuietChats.setQuiet(QuietChats.quietChats().get(0), false);
+        inbox();
+        check("chosen again it is just there", QuietFlight.gone.isEmpty() && QuietFlight.back == null);
+        QuietChats.setEveryone(true);
+        inbox();
+        check("everyone goes at once", QuietFlight.gone.equals(Arrays.asList("u:1", "u:2", "t:300")));
+        INBOX.searching = true;
+        calls = QuietFlight.calls;
+        inbox();
+        check("a search moves nobody", QuietFlight.calls == calls);
+        INBOX.searching = false;
+        QuietChats.setEveryone(false);
+        inbox();
+        calls = QuietFlight.calls;
+        show(HEADER, BEN_ROW);
+        check("a chat that is not in the list at all did not go quiet", QuietFlight.gone.isEmpty());
+        inbox();
+    }
+
+    /** A tap on its jar has a quiet chat in the list although there is nothing new in it. */
+    static void letOut() {
+        QuietChats.onThread(ANNA, false, 300, "");
+        QuietChats.onThread(BEN, false, 500, "");
+        QuietChats.onThread(GROUP, false, 400, "");
+        QuietChats.setEveryone(true);
+        inbox();
+        inbox();
+        check("the latest first", QuietChats.resting().equals(Arrays.asList("u:2", "t:300", "u:1")));
+        int away = QuietChats.awayCount(), built = INBOX.rebuilt;
+        check("it comes out", QuietChats.tap("u:1") && INBOX.rebuilt == built + 1);
+        inbox();
+        check("up from its jar", QuietFlight.back.equals("u:1") && QuietFlight.gone.isEmpty() && MessagesPage.chats == 1);
+        check("not as something new", !QuietChats.isFresh("u:1"));
+        check("its jar stays", QuietChats.awayCount() == away && QuietChats.hasAway() && QuietChats.awayChats().size() == away);
+        inbox();
+        check("once", QuietFlight.back == null && MessagesPage.chats == 1);
+        check("back in with another tap", QuietChats.tap("u:1"));
+        inbox();
+        check("down again", QuietFlight.gone.equals(Arrays.asList("u:1")) && MessagesPage.chats == 0);
+        QuietChats.tap("u:2");
+        inbox();
+        built = INBOX.rebuilt;
+        QuietChats.onLeft();
+        check("the page was left", INBOX.rebuilt == built + 1);
+        inbox();
+        check("it went back by itself", QuietFlight.gone.equals(Arrays.asList("u:2")) && MessagesPage.chats == 0);
+        built = INBOX.rebuilt;
+        QuietChats.onLeft();
+        check("nobody is out", INBOX.rebuilt == built);
+        QuietChats.onThread(ANNA, true, 600, "");
+        inbox();
+        check("out for a message: that is the day's", !QuietChats.tap("u:1") && QuietChats.isFresh("u:1"));
+        check("nobody by that name", !QuietChats.tap("u:404"));
+        check("known", QuietChats.isKnown("u:1") && !QuietChats.isKnown("u:404") && QuietChats.isKept("u:1") && QuietChats.activityOf("u:1") == 600L && QuietChats.activityOf("u:404") == 0L);
+        QuietChats.setEveryone(false);
+        check("no longer quiet", !QuietChats.isKept("u:1"));
+        QuietChats.onThread(ANNA, false, 600, "");
+        inbox();
+    }
+
     /** Focus for a while: it ends by itself, also while the app is closed. */
     static void focusTimer() throws Exception {
         QuietChats.onThread(ANNA, false, 300, "");
@@ -966,6 +1049,8 @@ public class Harness {
         storySwitches();
         peek();
         page();
+        flights();
+        letOut();
         top();
         focusTimer();
         morePeople();
@@ -1030,6 +1115,8 @@ STUBS = {
                          "static void updateSoon() { updates++; }"
                          "static void onInboxList(int c, boolean n) { chats = c; notes = n; searching = false; }"
                          "static void onSearch() { searching = true; } }",
+    "QuietFlight.java": "package com.frostagram.extension; import java.util.*; class QuietFlight { static int calls; static List<String> gone; static String back;"
+                        "static void onList(List<String> g, String b) { calls++; gone = g; back = b; } }",
     "Hiders.java": "package com.frostagram.extension; class Hiders { static final Object NOTES = \"notes\";"
                    "static boolean isNotesRow(Object row) { return row == NOTES; } }",
     "DebugBridge.java": "package com.frostagram.extension; class DebugBridge { static boolean isNetworkTraceEnabled() { return false; } }",

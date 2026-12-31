@@ -20,7 +20,8 @@ final class Liquid {
 
     private static final int POINTS = 20;
 
-    private final float x, y, w, h, full, turn, far;
+    final float y;
+    private final float x, w, h, full, turn, far;
     private final int kind;
     /** Where it is, and what can be seen of it there. */
     private final RectF box;
@@ -54,7 +55,6 @@ final class Liquid {
         shader.setLocalMatrix(place);
         seen.setShader(shader);
         seen.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
-        layer.setAlpha(Math.round(255f * CellarArt.SHOWS));
     }
 
     /**
@@ -74,7 +74,10 @@ final class Liquid {
         return (less + more) / 2f - deep;
     }
 
-    void draw(Canvas canvas, Sway sway) {
+    /** @param shows how much of it, from 0 to 1 */
+    void draw(Canvas canvas, Sway sway, float shows) {
+        if (shows <= 0f) return;
+        layer.setAlpha(Math.round(255f * CellarArt.SHOWS * shows));
         float angle = sway.liquid(kind), high = sway.wave(kind) * w * 0.09f;
         canvas.saveLayer(box, layer);
         canvas.save();

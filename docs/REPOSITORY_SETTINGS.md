@@ -4,7 +4,7 @@ These changes cannot be applied from the repository files alone. Apply them manu
 
 ## About
 
-- Description: `Instagram as a quiet place for the people you know: messages and stories first, real focus, no feed, Reels or ads. Open-source patches for Android.`
+- Description: `Medieval style client for Instagram that blocks all noise and focuses on what matters.`
 
 ## Topics
 

@@ -857,6 +857,7 @@ public final class Settings {
             addWords(context, words, "On", "Messages is the main page, with the stories on top.",
                     "Home and Reels are hidden.",
                     "The cellar stands where your quiet chats would be.",
+                    "Chats from the last day are in the jars that glow a little. Tap one and it comes out.",
                     "The eye at the top shows your hidden stories.");
             addWords(context, words, "Off", "Home and Reels are back, unless you hid them yourself.",
                     "Messages has no cellar. Your stickers still show under your chats, if there is room.");

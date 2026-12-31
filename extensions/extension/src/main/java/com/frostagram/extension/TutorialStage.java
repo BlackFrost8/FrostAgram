@@ -9,11 +9,13 @@ import android.graphics.Path;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
 import android.graphics.RadialGradient;
+import android.graphics.RectF;
 import android.graphics.Shader;
 import android.os.SystemClock;
 import android.view.View;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -25,7 +27,7 @@ final class TutorialStage extends View {
 
     static final int COLD = 1, QUIET = 2;
     /** Room for the chat over the cellar. */
-    private static final int STRIP_DP = 60, LOWEST_DP = 144, HIGHEST_DP = 540, JARS = 11;
+    private static final int STRIP_DP = 60, LOWEST_DP = 144, HIGHEST_DP = 540;
     private static final long FRAME_MS = 50L, CHANGES_MS = 420L, COLORS_MS = 280L;
     /** How much there is to see of a cellar without a light. */
     private static final float DARK = 0.5f;
@@ -38,9 +40,10 @@ final class TutorialStage extends View {
     /** The light around the jar and what is behind the face, in the colour of now. */
     private Shader light, skin;
     /** The jar the chat rests in, and where it stands, in dp of the cellar. */
-    private List<Item> with, without;
+    private List<Item> order;
+    private int chosen;
     private float jarX, jarY;
-    /** The cellar without its light, with one jar less, and with all of them. Made when they are needed. */
+    /** The cellar without its light, with nobody in a jar, and with the chat in its own. Made when they are needed. */
     private CellarArt dark, less, all;
     /** What it was in the colour before. */
     private CellarArt before;
@@ -88,7 +91,7 @@ final class TutorialStage extends View {
 
     @Override
     protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
-        with = without = null;
+        order = null;
         dark = less = all = before = null;
     }
 
@@ -97,7 +100,7 @@ final class TutorialStage extends View {
     /** 0 before a moment, 1 this long after it, and gently in between. */
     static float eased(long time, long from, long takes) {
         float way = Math.max(0f, Math.min(1f, (time - from) / (float) takes));
-        return CellarFade.ease(way);
+        return CellarGlide.ease(way);
     }
 
     /** How far down the chat is, from 0 over the cellar to 1 in the jar. */
@@ -139,8 +142,8 @@ final class TutorialStage extends View {
         float density = getResources().getDisplayMetrics().density;
         int room = Math.round(getHeight() / density) - STRIP_DP, high = Math.min(HIGHEST_DP, room);
         if (high < LOWEST_DP) return;
-        int height = Settings.dp(getContext(), high), width = Math.min(getWidth(), Settings.dp(getContext(), CellarScene.vaultWidth(high)));
-        if (with == null) arrange(width, height, density);
+        int height = Settings.dp(getContext(), high), width = Math.min(getWidth(), Settings.dp(getContext(), Math.round(CellarArt.WIDE)));
+        if (order == null) arrange(width, height, density);
 
         boolean moves = ValueAnimator.areAnimatorsEnabled();
         // Without animations the chat is over the cellar and stays there.
@@ -162,10 +165,10 @@ final class TutorialStage extends View {
         canvas.translate(left, top);
         canvas.saveLayerAlpha(0f, 0f, width, height, Math.round(255f * shows * (1f - (1f - DARK) * dim)));
         if (old > 0f) paint(canvas, before, old, width, height, seconds);
-        if (dim > 0f) paint(canvas, dark == null ? dark = make(width, height, density, without, false) : dark, dim * (1f - old), width, height, seconds);
+        if (dim > 0f) paint(canvas, dark == null ? dark = make(width, height, density, false, false) : dark, dim * (1f - old), width, height, seconds);
         float light = (1f - dim) * (1f - old);
-        if (light * (1f - jar) > 0f) paint(canvas, less == null ? less = make(width, height, density, without, true) : less, light * (1f - jar), width, height, seconds);
-        if (light * jar > 0f) paint(canvas, all == null ? all = make(width, height, density, with, true) : all, light * jar, width, height, seconds);
+        if (light * (1f - jar) > 0f) paint(canvas, less == null ? less = make(width, height, density, true, false) : less, light * (1f - jar), width, height, seconds);
+        if (light * jar > 0f) paint(canvas, all == null ? all = make(width, height, density, true, true) : all, light * jar, width, height, seconds);
         canvas.restore();
         canvas.restore();
 
@@ -194,39 +197,37 @@ final class TutorialStage extends View {
     private void paint(Canvas canvas, CellarArt art, float share, int width, int height, float seconds) {
         if (share <= 0f) return;
         if (share >= 1f) {
-            art.draw(canvas, seconds);
+            art.draw(canvas, seconds, width, height);
             return;
         }
         adds.setAlpha(Math.round(255f * share));
         canvas.saveLayer(0f, 0f, width, height, adds);
-        art.draw(canvas, seconds);
+        art.draw(canvas, seconds, width, height);
         canvas.restore();
     }
 
-    private static CellarArt make(int width, int height, float density, List<Item> order, boolean lit) {
-        return new CellarArt(width, height, density, 0, order, null, true, lit, PhoneMotion.sway());
+    private CellarArt make(int width, int height, float density, boolean lit, boolean full) {
+        CellarArt art = new CellarArt(density, height / density, order, null, true, lit, PhoneMotion.sway());
+        art.lightUp(full ? Collections.singleton(chosen) : Collections.emptySet());
+        return art;
     }
 
-    /** Each jar by itself, so that one of them can be missing and all others stay: the one closest to the middle. */
+    /** The jars as things of their own, so that they stay the same ones, and the one for the chat: that closest to the middle. */
     private void arrange(int width, int height, float density) {
-        CellarArt drawn = new CellarArt(width, height, density, JARS, Cellar.automatic(), null, true, true);
-        with = new ArrayList<>(drawn.things());
-        float middle = width / density / 2f, closest = Float.MAX_VALUE;
-        Item chosen = null;
-        jarX = middle;
-        jarY = height / density * 0.6f;
-        for (Thing one : drawn.things()) {
-            float[] pose = one.isBarrel() ? null : drawn.pose(one);
-            if (pose == null) continue;
-            float far = (float) Math.hypot(pose[0] - middle, pose[1] - height / density * 0.6f);
+        CellarArt drawn = new CellarArt(density, height / density, Cellar.automatic(), null, true, true);
+        order = new ArrayList<>(drawn.things());
+        RectF room = new RectF();
+        drawn.room(new RectF(0f, 0f, width, height), room);
+        float closest = Float.MAX_VALUE;
+        for (int jar : drawn.jars()) {
+            float[] at = drawn.jar(jar);
+            float x = room.left + room.width() * at[0], y = room.top + room.height() * at[1], far = (float) Math.hypot(x - width / 2f, y - height * 0.6f);
             if (far >= closest) continue;
             closest = far;
-            chosen = one;
-            jarX = pose[0];
-            jarY = pose[1];
+            chosen = jar;
+            jarX = x / density;
+            jarY = y / density;
         }
-        without = new ArrayList<>(with);
-        without.remove(chosen);
     }
 
     // --- The chat ----------------------------------------------------------------------------------

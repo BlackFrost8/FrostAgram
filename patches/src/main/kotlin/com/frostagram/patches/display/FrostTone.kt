@@ -7,7 +7,7 @@ package com.frostagram.patches.display
  */
 internal enum class FrostTone {
     BUTTON, LINK, CONTROL, RING, FRIENDS, SEEN, BADGE, UNREAD, ONLINE, TICK, DOTS, TEXT, SECOND, ICON, SECOND_ICON,
-    LINE, SHEET, FIELD, TAB, RED;
+    LINE, SHEET, FIELD, TAB, RED, MINE;
 
     val key = name.lowercase()
 

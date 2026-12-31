@@ -16,8 +16,7 @@ allows that after the official app was uninstalled, because the two are signed b
 1. Build the app, or get it from someone you trust.
 2. Install it. Android asks you to allow apps from this source first.
 3. Log in through Instagram as usual.
-4. Tap the FrostAgram icon at the top of your profile, next to the menu, to open its settings. Holding
-   the first icon of the bottom bar opens them too.
+4. Tap the lantern at the top of your profile to open the settings.
 
 ## If something goes wrong
 

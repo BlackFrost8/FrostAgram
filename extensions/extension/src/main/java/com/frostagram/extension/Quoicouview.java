@@ -174,6 +174,7 @@ public final class Quoicouview {
         try {
             if (!Config.isQuoicouviewEnabled() || adapter == null || update == null) return;
             if (!isInboxAdapter(adapter)) return;
+            QuietFlight.onUpdate(update);
             Field field = updateList(update);
             if (field == null) return;
             @SuppressWarnings("unchecked")

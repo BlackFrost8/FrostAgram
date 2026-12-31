@@ -6,9 +6,9 @@ import android.content.res.Configuration;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
-import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.RippleDrawable;
 import android.os.Handler;
@@ -203,35 +203,53 @@ public final class ProfileSettingsButton {
         }
     }
 
-    /**
-     * The FrostAgram mark as a line icon, on Instagram's 24-unit grid with its
-     * 2-unit stroke: a rounded diamond around a ring.
-     */
+    /** The lantern of the FrostAgram icon as a line icon, on Instagram's 24-unit grid with its 2-unit stroke. */
     static final class Logo extends Drawable {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final RectF square = new RectF();
+        private final Path roof = new Path(), glass = new Path(), flame = new Path();
 
         Logo(int color) {
             paint.setColor(color);
-            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            paint.setStrokeJoin(Paint.Join.ROUND);
+            roof.moveTo(5.6f, 9.2f);
+            roof.quadTo(9.6f, 8f, 10.3f, 5.5f);
+            roof.lineTo(13.7f, 5.5f);
+            roof.quadTo(14.4f, 8f, 18.4f, 9.2f);
+            roof.close();
+            glass.moveTo(7.4f, 9.8f);
+            glass.quadTo(5.9f, 15.4f, 7.6f, 20.4f);
+            glass.moveTo(16.6f, 9.8f);
+            glass.quadTo(18.1f, 15.4f, 16.4f, 20.4f);
+            flame.moveTo(12f, 11.6f);
+            flame.cubicTo(14.5f, 14.9f, 13.9f, 18f, 12f, 18f);
+            flame.cubicTo(10.1f, 18f, 9.5f, 14.9f, 12f, 11.6f);
         }
 
         @Override
         public void draw(Canvas canvas) {
             Rect b = getBounds();
             float unit = Math.min(b.width(), b.height()) / 24f;
-            float cx = b.exactCenterX();
-            float cy = b.exactCenterY();
-            paint.setStrokeWidth(2f * unit);
-
-            float half = 8f * unit;
-            square.set(cx - half, cy - half, cx + half, cy + half);
             canvas.save();
-            canvas.rotate(45f, cx, cy);
-            canvas.drawRoundRect(square, 5f * unit, 5f * unit, paint);
+            canvas.translate(b.exactCenterX() - 12f * unit, b.exactCenterY() - 12f * unit);
+            canvas.scale(unit, unit);
+            line(1.5f);
+            canvas.drawCircle(12f, 3.3f, 1.6f, paint);
+            line(1.9f);
+            canvas.drawPath(glass, paint);
+            line(2.2f);
+            canvas.drawLine(6.9f, 21.2f, 17.1f, 21.2f, paint);
+            line(1.2f);
+            paint.setStyle(Paint.Style.FILL_AND_STROKE);
+            canvas.drawPath(roof, paint);
+            paint.setStyle(Paint.Style.FILL);
+            canvas.drawPath(flame, paint);
             canvas.restore();
+        }
 
-            canvas.drawCircle(cx, cy, 3.6f * unit, paint);
+        private void line(float width) {
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(width);
         }
 
         @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); }

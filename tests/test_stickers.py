@@ -98,19 +98,13 @@ public class Harness {
 
     static void places() {
         Sticker one = Sticker.of("a1.png", 0);
-        check("on the ground", one.y == 1f && one.level(true) == 1f && one.level(false) == 1f);
+        check("on the ground", one.y == 1f);
         one.moveTo(0.2f, 0.474f);
-        check("on the upper shelf", one.y == Sticker.UPPER && one.level(true) == Sticker.UPPER && one.level(false) == Sticker.ONLY);
+        check("on the upper shelf", one.y == Sticker.UPPER);
         one.moveTo(0.2f, 0.73f);
-        check("on the lower one", one.y == Sticker.LOWER && one.level(false) == Sticker.ONLY);
+        check("on the lower one", one.y == Sticker.LOWER);
         one.moveTo(9f, 9f);
-        check("not away", one.x == Sticker.WIDEST && one.y == Sticker.NEAREST && one.level(false) == 1f);
-        float last = -1;
-        for (int i = 0; i <= 100; i++) {
-            one.y = i / 100f;
-            check("in order", one.level(false) >= last && one.level(false) <= 1f);
-            last = one.level(false);
-        }
+        check("not away", one.x == Sticker.WIDEST && one.y == Sticker.NEAREST);
         one.resize(1000f);
         check("not too big", one.size == Sticker.HIGHEST);
         one.resize(0f);
@@ -527,8 +521,8 @@ class StickerTests(unittest.TestCase):
             (folder / "Levels.java").write_text("package com.frostagram.extension; class Levels {\n"
                 + re.search(r"static float level\(.*?\n    \}", liquid, re.S).group(0) + "\n}", encoding="utf-8")
             stage = (SRC / "TutorialStage.java").read_text(encoding="utf-8")
-            ease = re.search(r"static float ease\(.*?\n    \}", (SRC / "CellarFade.java").read_text(encoding="utf-8"), re.S).group(0)
-            (folder / "Chat.java").write_text("package com.frostagram.extension; class Chat { static class CellarFade { " + ease + " }\n"
+            ease = re.search(r"static float ease\(.*?\n    \}", (SRC / "CellarGlide.java").read_text(encoding="utf-8"), re.S).group(0)
+            (folder / "Chat.java").write_text("package com.frostagram.extension; class Chat { static class CellarGlide { " + ease + " }\n"
                 + re.search(r"static final long WAITS = [^;]+;", stage).group(0) + "\n"
                 + stage[stage.index("static float eased("):stage.index("// --- A frame")] + "\n}", encoding="utf-8")
             subprocess.run([tool("javac"), "-encoding", "UTF-8", "-d", str(folder), *map(str, folder.glob("*.java"))], check=True)

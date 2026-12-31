@@ -74,7 +74,6 @@ final class MotionSettings {
 
     /** The user's cellar, or as long as no jar is in that, FrostAgram's own. */
     private static final class Preview extends View {
-        private static final int JARS = 9;
         private static final long FRAME_MS = 50L;
 
         private CellarArt art;
@@ -96,18 +95,17 @@ final class MotionSettings {
 
         @Override
         protected void onDraw(Canvas canvas) {
-            int wide = Math.min(getWidth(), Settings.dp(getContext(), CellarScene.vaultWidth(HEIGHT_DP)));
             if (art == null) {
                 boolean jars = false;
                 for (Thing one : Cellar.things()) jars |= !one.isBarrel();
                 List<Item> order = jars ? Cellar.order() : Cellar.automatic();
                 if (jars) Stickers.load(getContext(), this::redraw);
-                art = new CellarArt(wide, getHeight(), getResources().getDisplayMetrics().density, JARS, order, null, true, Cellar.isLit(), PhoneMotion.sway());
+                art = new CellarArt(getResources().getDisplayMetrics().density, HEIGHT_DP, order, null, true, Cellar.isLit(), PhoneMotion.sway());
+                art.lightUp(Jars.taken(art.jars()));
             }
             if (art.sways()) PhoneMotion.keep(this);
-            canvas.translate((getWidth() - wide) / 2f, 0f);
             boolean moves = ValueAnimator.areAnimatorsEnabled();
-            art.draw(canvas, moves ? CellarScene.time(SystemClock.uptimeMillis()) : 0f);
+            art.draw(canvas, moves ? CellarScene.time(SystemClock.uptimeMillis()) : 0f, getWidth(), getHeight());
             if (!moves) return;
             if (art.sways() && !PhoneMotion.isCalm()) postInvalidateOnAnimation();
             else postInvalidateDelayed(FRAME_MS);

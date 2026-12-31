@@ -95,6 +95,24 @@ public final class Tint {
         return themed((int) argb) & 0xFFFFFFFFL;
     }
 
+    /** The same for a single link, mark or tick. */
+    public static int link(int argb) {
+        return themed(Tone.LINK, argb);
+    }
+
+    public static long link(long argb) {
+        return link((int) argb) & 0xFFFFFFFFL;
+    }
+
+    /** And for what has white text on it. */
+    public static int button(int argb) {
+        return themed(Tone.BUTTON, argb);
+    }
+
+    public static long button(long argb) {
+        return button((int) argb) & 0xFFFFFFFFL;
+    }
+
     /** And as Compose packs one: ARGB in the upper half. The lower one says which element it is for, or 0. */
     public static long packed(long color) {
         int number = (int) color & 0xFF, argb = (int) (color >>> 32);

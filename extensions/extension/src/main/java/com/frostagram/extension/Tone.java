@@ -31,6 +31,7 @@ enum Tone {
     FIELD(Place.INSTAGRAM, "Fields and grey buttons", 0x192A32, Range.BACK),
     TAB(Place.INSTAGRAM, "Chosen tab and search", 0x1C3036, Range.BACK),
     RED(Place.INSTAGRAM, "Delete and errors", 0xE4010D, Range.MARK, false),
+    MINE(Place.INSTAGRAM, "Your messages", 0x006B82, Range.FILL),
 
     LANTERN(Place.CELLAR, "Lantern light", 0x00FFFF, Range.MARK),
     JARS(Place.CELLAR, "Glow of the jars", 0x00FFFF, Range.MARK),

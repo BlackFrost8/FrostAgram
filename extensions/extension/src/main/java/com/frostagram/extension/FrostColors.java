@@ -81,6 +81,31 @@ public final class FrostColors {
         }
     }
 
+    /** What Instagram writes your messages on, from the top of the screen to its bottom, and the same in cyan. */
+    private static final int[] CHAT = {0xD300C5, 0x7638FA, 0x4A5DF9}, MINE = {0x00596E, 0x006B82, 0x00778E};
+
+    /**
+     * A colour of a chat's theme, as it is read. Only those of the one every chat starts with are exchanged: a theme
+     * somebody picked for a chat keeps its own.
+     */
+    public static int chatColor(int argb) {
+        try {
+            for (int i = 0; i < CHAT.length; i++) {
+                if ((argb & 0xFFFFFF) == CHAT[i]) return Tint.themed(Tone.MINE, argb & 0xFF000000 | MINE[i]);
+            }
+        } catch (Throwable ignored) {
+            // it stays as it was
+        }
+        return argb;
+    }
+
+    /** What your messages are written on in a chat without a theme. */
+    public static int[] chatColors() {
+        int[] out = new int[CHAT.length];
+        for (int i = 0; i < out.length; i++) out[i] = chatColor(0xFF000000 | CHAT[i]);
+        return out;
+    }
+
     /** The indigo of Instagram's main buttons, and what it becomes under white text. */
     private static final int BUTTON = 0x4A5DF9, DEEP = 0x0087A6;
 
