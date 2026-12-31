@@ -47,7 +47,6 @@ import java.util.List;
 public final class ProfileSettingsButton {
 
     /** Instagram's badge red. */
-    private static final int BADGE = Settings.PRIMARY;
 
     private static final List<WeakReference<ButtonView>> BUTTONS = new ArrayList<>();
 
@@ -175,7 +174,7 @@ public final class ProfileSettingsButton {
             super(context);
             this.iconSize = iconSize;
             logo = new Logo(color);
-            badgePaint.setColor(BADGE);
+            badgePaint.setColor(Settings.PRIMARY);
             setClickable(true);
             setFocusable(true);
             setContentDescription("FrostAgram settings");

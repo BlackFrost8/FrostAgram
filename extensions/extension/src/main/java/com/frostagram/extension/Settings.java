@@ -44,12 +44,8 @@ import java.util.function.IntConsumer;
  * Home hidden, the first tab on the bar) is long-pressed. Built entirely in code
  * (no bundled resources) and persisted through {@link Config}.
  *
- * <h3>The look: Material 3 Expressive, monochrome</h3>
- * White is the only accent — no hue anywhere, so the panel reads as part of a
- * dark OS rather than as a themed app. The Expressive part is in the shapes and
- * the type: large corner radii, options grouped into "connected" lists where the
- * group's outer corners are round and the joints between rows are nearly square,
- * pill-shaped buttons, sentence-case section labels, and a tight-tracked headline.
+ * <h3>The look: a cold cellar</h3>
+ * Black, with one accent: cyan, or the colour picked under Theme ({@link Tint}).
  * This class also owns the palette, type and shape helpers the other FrostAgram
  * surfaces ({@link UpdateChecker}, {@link Onboarding}) draw with, so the design
  * only lives in one place.
@@ -66,31 +62,60 @@ import java.util.function.IntConsumer;
  */
 public final class Settings {
 
-    // --- Colour: black, with cyan as the single accent -------------------------
+    // --- Colour: black, with a single accent -----------------------------------
 
     /** Page background. */
     public static final int SURFACE = 0xFF000000;
+
+    // The rest is written down in cyan and goes by Tint, which turns it into the theme's colour.
+    // So these change: read them where something is drawn, and keep no copy.
+
     /** Cards, list rows. */
-    public static final int SURFACE_CONTAINER = 0xFF0C1518;
+    public static int SURFACE_CONTAINER;
     /** One step up: tonal buttons, the raised confirm card. */
-    public static final int SURFACE_CONTAINER_HIGH = 0xFF15252A;
-    public static final int ON_SURFACE = 0xFFF0FAFC;
-    public static final int ON_SURFACE_VARIANT = 0xFF9CB3B9;
-    public static final int OUTLINE = 0xFF5E7A82;
-    public static final int OUTLINE_VARIANT = 0xFF23383E;
-    /** The accent, and the only hue in the scheme: cyan. */
-    public static final int PRIMARY = 0xFF00FFFF;
-    public static final int ON_PRIMARY = 0xFF00171C;
+    public static int SURFACE_CONTAINER_HIGH;
+    public static int ON_SURFACE;
+    public static int ON_SURFACE_VARIANT;
+    public static int OUTLINE;
+    public static int OUTLINE_VARIANT;
+    /** The accent, and the only hue in the scheme. */
+    public static int PRIMARY;
+    /** The same for the names of pages and sections, and for what is lit on the wall. */
+    static int TITLE, LAMP;
+    public static int ON_PRIMARY;
     /**
      * Destructive actions. A one-accent scheme has no red to lean on, so they
      * carry the same accent and are distinguished by their wording instead.
      */
-    public static final int ERROR = PRIMARY;
-    public static final int ON_ERROR = ON_PRIMARY;
-    public static final int DIVIDER = 0xFF182A2F;
-    public static final int RIPPLE = 0x2600FFFF;
+    public static int ERROR;
+    public static int ON_ERROR;
+    public static int DIVIDER;
+    public static int RIPPLE;
     /** A lamp or an icon that is off. */
-    static final int UNLIT = 0xFF6F8990;
+    static int UNLIT;
+
+    static {
+        repaint();
+    }
+
+    /** Take on the theme's colour. */
+    static void repaint() {
+        SURFACE_CONTAINER = Tint.window(Tone.PANEL);
+        SURFACE_CONTAINER_HIGH = Tint.of(Tone.PANEL, 0xFF15252A);
+        ON_SURFACE = Tint.of(Tone.WORDS, 0xFFF0FAFC);
+        ON_SURFACE_VARIANT = Tint.of(Tone.SMALL, 0xFF9CB3B9);
+        OUTLINE = Tint.of(0xFF5E7A82);
+        OUTLINE_VARIANT = Tint.of(0xFF23383E);
+        PRIMARY = Tint.of(Tone.ACCENT, Shade.CYAN);
+        TITLE = Tint.of(Tone.TITLE, Shade.CYAN);
+        LAMP = Tint.of(Tone.LAMP, Shade.CYAN);
+        ON_PRIMARY = Shade.isDark(PRIMARY) ? ON_SURFACE : Tint.of(0xFF00171C);
+        ERROR = PRIMARY;
+        ON_ERROR = ON_PRIMARY;
+        DIVIDER = Tint.of(0xFF182A2F);
+        RIPPLE = Tint.of(0x2600FFFF);
+        UNLIT = Tint.of(0xFF6F8990);
+    }
 
     // --- Shape ----------------------------------------------------------------
 
@@ -239,6 +264,9 @@ public final class Settings {
     }
 
     // --- Window plumbing ------------------------------------------------------
+
+    /** How much darker the page gets behind a question: its card is see-through, and has to be read. */
+    static final float QUESTION_DIM = 0.76f;
 
     /**
      * Make a dialog window fill the screen edge to edge with light system-bar
@@ -530,20 +558,26 @@ public final class Settings {
         /** The back arrow and the name of a page. The overview has a lantern instead. */
         final View header;
         final TextView title;
+        /** On the other side of the name, on the few pages that have something there. */
+        final Button corner;
         final ScrollView scroll;
         final LinearLayout column;
         /** The way to the About page, on the overview. */
         final View about;
+        /** Gives what is around the pages the theme's colour again. */
+        final Runnable recolor;
 
-        Pages(Context context, SettingsDialog dialog, View header, TextView title, ScrollView scroll,
-              LinearLayout column, View about) {
+        Pages(Context context, SettingsDialog dialog, View header, TextView title, Button corner, ScrollView scroll,
+              LinearLayout column, View about, Runnable recolor) {
             this.context = context;
             this.dialog = dialog;
             this.header = header;
             this.title = title;
+            this.corner = corner;
             this.scroll = scroll;
             this.column = column;
             this.about = about;
+            this.recolor = recolor;
         }
 
         void showOverview(boolean animate) {
@@ -567,7 +601,15 @@ public final class Settings {
             header.setVisibility(View.VISIBLE);
             about.setVisibility(View.INVISIBLE);
             title.setText(name);
+            corner.setVisibility(View.GONE);
             swap(true, direction, () -> builder.build(context, column));
+        }
+
+        /** For a page that is being built: something small that is always on the screen. */
+        void corner(String name, Runnable run) {
+            corner.setText(name);
+            corner.setOnClickListener(v -> run.run());
+            corner.setVisibility(View.VISIBLE);
         }
 
         /** Rebuild the column, sliding in from the side the user is heading to. */
@@ -598,7 +640,7 @@ public final class Settings {
         root.addView(header);
 
         ImageView back = new ImageView(context);
-        back.setImageDrawable(igIcon(context, ON_SURFACE, "instagram_arrow_left_pano_outline_24",
+        back.setImageDrawable(igIcon(context, Color.WHITE, "instagram_arrow_left_pano_outline_24",
                 "instagram_arrow_left_outline_24"));
         back.setScaleType(ImageView.ScaleType.CENTER);
         back.setContentDescription("Back");
@@ -608,8 +650,11 @@ public final class Settings {
 
         TextView title = new TextView(context);
         headline(title);
-        title.setTextColor(PRIMARY);
-        header.addView(title);
+        header.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Button corner = plainButton(context, "", ON_SURFACE_VARIANT, 18f);
+        corner.setPadding(dp(context, 12), 0, 0, 0);
+        corner.setVisibility(View.GONE);
+        header.addView(corner);
 
         ScrollView scroll = new ScrollView(context);
         scroll.setVerticalScrollBarEnabled(false);
@@ -649,7 +694,15 @@ public final class Settings {
             return true;
         });
 
-        Pages pages = new Pages(context, dialog, header, title, scroll, column, about);
+        Runnable recolor = () -> {
+            back.setImageTintList(ColorStateList.valueOf(ON_SURFACE));
+            title.setTextColor(TITLE);
+            corner.setTextColor(ON_SURFACE_VARIANT);
+            about.setTextColor(ON_SURFACE_VARIANT);
+            done.setTextColor(PRIMARY);
+        };
+        recolor.run();
+        Pages pages = new Pages(context, dialog, header, title, corner, scroll, column, about, recolor);
         about.setOnClickListener(v -> pages.open("About", Settings::buildAbout));
         back.setOnClickListener(v -> {
             if (dialog.onBack != null) dialog.onBack.run();
@@ -661,8 +714,8 @@ public final class Settings {
         return root;
     }
 
-    /** Only words, at the foot of the settings. */
-    private static Button plainButton(Context context, String text, int color, float size) {
+    /** Only words, such as those at the foot of the settings. */
+    static Button plainButton(Context context, String text, int color, float size) {
         Button button = makeButton(context, text, 0, color, false);
         button.setTextSize(TypedValue.COMPLEX_UNIT_SP, size);
         button.setPadding(dp(context, ROW_DP), 0, dp(context, ROW_DP), 0);
@@ -675,7 +728,7 @@ public final class Settings {
 
     /** Keys behind the "Hidden" page, in display order. */
     static final String[] SURFACE_KEYS = {
-            "block_feed", "block_explore", "block_reels", "block_friends_lane", "block_stories",
+            "block_feed", "block_explore", "block_friends_lane", "block_stories",
             "block_instants", "block_notes", "block_suggested", "block_ads", "block_comments",
             "block_notifications",
             "block_threads",
@@ -698,16 +751,26 @@ public final class Settings {
 
         boolean cellar = Config.isQuoicouviewEnabled();
         Lantern lantern = new Lantern(context, cellar);
+        FrameLayout top = new FrameLayout(context);
+        top.addView(lantern);
+        if (Tint.isAvailable()) {
+            Button theme = plainButton(context, "Theme", ON_SURFACE_VARIANT, 18f);
+            theme.setCompoundDrawablesWithIntrinsicBounds(new Lantern.Flame(context), null, null, null);
+            theme.setCompoundDrawablePadding(dp(context, 7));
+            theme.setOnClickListener(v -> ThemeSettings.open(pages, 1));
+            top.addView(theme, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END));
+        }
         // Its light falls behind the name.
-        LinearLayout.LayoutParams lanternLp = new LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams topLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(context, Lantern.HEIGHT_DP));
-        lanternLp.bottomMargin = dp(context, 108 - Lantern.HEIGHT_DP);
-        column.addView(lantern, lanternLp);
+        topLp.bottomMargin = dp(context, 108 - Lantern.HEIGHT_DP);
+        column.addView(top, topLp);
 
         TextView name = new TextView(context);
         name.setText(Project.NAME);
         headline(name);
-        name.setTextColor(PRIMARY);
+        name.setTextColor(TITLE);
         name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 38f);
         name.setGravity(Gravity.CENTER_HORIZONTAL);
         name.setIncludeFontPadding(false);
@@ -721,6 +784,13 @@ public final class Settings {
         label.setTextColor(ON_SURFACE);
         label.setTypeface(typeface(context, MEDIUM));
         mode.addView(label);
+        ImageView about = new ImageView(context);
+        about.setImageDrawable(igIcon(context, ON_SURFACE_VARIANT, "instagram_info_pano_outline_24", "instagram_info_outline_24"));
+        about.setPadding(dp(context, 13), dp(context, 13), dp(context, 13), dp(context, 13));
+        about.setBackground(ripple(RIPPLE, null));
+        about.setContentDescription("What Cold Cellar changes");
+        Press.onClick(about, v -> explainCellar(context));
+        mode.addView(about, new LinearLayout.LayoutParams(dp(context, 46), dp(context, 46)));
         CellarSwitch toggle = new CellarSwitch(context);
         toggle.setChecked(cellar);
         toggle.setContentDescription("Cold Cellar");
@@ -745,7 +815,71 @@ public final class Settings {
             wall.removeAllViews();
             fillWall(context, wall, pages);
         });
-        if (!Config.isQuoicouviewAvailable()) greyOut(mode);
+        if (!Config.isQuoicouviewAvailable()) {
+            greyOut(mode);
+            about.setEnabled(true);
+        }
+    }
+
+    /** What it changes, and what is there without it. */
+    private static void explainCellar(Context context) {
+        try {
+            Dialog dialog = new Dialog(context);
+            dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+            FrameLayout frame = cardFrame(context);
+            LinearLayout card = addCard(context, frame);
+            TextView title = new TextView(context);
+            title.setText("Cold Cellar");
+            titleLarge(title);
+            card.addView(title);
+
+            ScrollView scroll = new ScrollView(context);
+            scroll.setVerticalScrollBarEnabled(false);
+            LinearLayout words = new LinearLayout(context);
+            words.setOrientation(LinearLayout.VERTICAL);
+            addWords(context, words, "On", "Messages is the main page, with the stories on top.",
+                    "Home and Reels are hidden.",
+                    "The cellar stands where your quiet chats would be.",
+                    "The eye after the stories shows the hidden ones.");
+            addWords(context, words, "Off", "Home and Reels are back, unless you hid them yourself.",
+                    "Messages has no cellar. Your stickers still show under your chats, if there is room.");
+            scroll.addView(words);
+            card.addView(scroll, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            boundToFrame(frame, card, scroll);
+
+            Button done = makeButton(context, "Got it", PRIMARY, ON_PRIMARY, true);
+            done.setOnClickListener(v -> dialog.dismiss());
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.topMargin = dp(context, 24);
+            card.addView(done, lp);
+
+            dialog.setContentView(frame);
+            dialog.setCanceledOnTouchOutside(true);
+            // Darker than behind a question: there is more to read.
+            styleWindow(dialog, 0, 0.88f);
+            dialog.show();
+        } catch (Throwable ignored) {
+            // it only explains
+        }
+    }
+
+    private static void addWords(Context context, LinearLayout parent, String when, String... lines) {
+        TextView label = new TextView(context);
+        label.setText(when);
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f);
+        label.setTextColor(TITLE);
+        label.setTypeface(titleTypeface(context));
+        label.setPadding(0, dp(context, 16), 0, 0);
+        parent.addView(label);
+        for (String line : lines) {
+            TextView words = new TextView(context);
+            words.setText(line);
+            body(words);
+            words.setPadding(0, dp(context, 6), 0, 0);
+            parent.addView(words);
+        }
     }
 
     /** One alcove for each page, saying how it is set. */
@@ -767,7 +901,7 @@ public final class Settings {
         int feed = count(Config.isFollowingFeedOnly(), Config.areMutedStoriesHidden(), Config.areWatchedStoriesHidden());
         CellarWall.addShelf(context, wall,
                 new CellarWall.Alcove(context, "direct", "Messages", extras + " of 5", extras > 0,
-                        () -> pages.open("Messages", Settings::buildMessages)),
+                        () -> openMessages(pages, 1)),
                 new CellarWall.Alcove(context, "layout", "Bottom bar", icons == 1 ? "1 icon" : icons + " icons", icons > 0,
                         () -> pages.open("Bottom bar", Settings::buildNav)),
                 new CellarWall.Alcove(context, "home", "Feed", feed + " of 3", feed > 0,
@@ -797,9 +931,8 @@ public final class Settings {
 
     static String surfaceLabel(String key) {
         switch (key) {
-            case "block_feed": return "Home feed";
+            case "block_feed": return "Home feed and Reels";
             case "block_explore": return "Explore";
-            case "block_reels": return "Reels";
             case "block_friends_lane": return "Friends in Reels";
             case "block_stories": return "Stories";
             case "block_instants": return "Instants";
@@ -844,9 +977,9 @@ public final class Settings {
             preview.refresh();
             landing[0].run();
         };
-        addRow(context, nav, "Home", "nav_show_home", Config.getBlocked("nav_show_home", true), refresh);
+        addRow(context, nav, Config.isFeedBlocked() ? "Home" : "Home and Reels", "nav_show_home",
+                Config.getBlocked("nav_show_home", true), refresh);
         addRow(context, nav, "Search", "nav_show_search", Config.getBlocked("nav_show_search", true), refresh);
-        addRow(context, nav, "Reels", "nav_show_reels", Config.getBlocked("nav_show_reels", false), refresh);
         addRow(context, nav, "Create", "nav_show_create", Config.getBlocked("nav_show_create", true), refresh);
         addRow(context, nav, "Messages", "nav_show_direct", Config.getBlocked("nav_show_direct", true), refresh);
         addRow(context, nav, "Profile", "nav_show_profile", Config.getBlocked("nav_show_profile", true), refresh);
@@ -858,7 +991,7 @@ public final class Settings {
         // Instagram drops tabs between versions (451 has no Create tab). A toggle
         // for a tab the live bar does not have would do nothing, so it is greyed
         // out; outside the app the order is a guess and every row stays live.
-        String[] tabs = {"feed_tab", "search_tab", "clips_tab", "creation_tab", "direct_tab", "profile_tab"};
+        String[] tabs = {"feed_tab", "search_tab", "creation_tab", "direct_tab", "profile_tab"};
         if (NavPreview.isLive(context)) {
             List<String> present = NavPreview.barOrder(context);
             for (int i = 0; i < tabs.length && i < nav.getChildCount(); i++) {
@@ -875,13 +1008,17 @@ public final class Settings {
 
     /** Disable a settings row and everything in it, dimmed like a disabled control. */
     static void greyOut(View row) {
+        setAvailable(row, false);
+    }
+
+    static void setAvailable(View row, boolean available) {
         if (row instanceof ViewGroup) {
             ViewGroup group = (ViewGroup) row;
-            for (int j = 0; j < group.getChildCount(); j++) group.getChildAt(j).setEnabled(false);
+            for (int j = 0; j < group.getChildCount(); j++) group.getChildAt(j).setEnabled(available);
         }
-        row.setEnabled(false);
-        row.setClickable(false);
-        row.setAlpha(0.38f);
+        row.setEnabled(available);
+        row.setClickable(available);
+        row.setAlpha(available ? 1f : 0.38f);
     }
 
     private static void buildFeed(Context context, LinearLayout column) {
@@ -902,16 +1039,34 @@ public final class Settings {
         });
     }
 
-    private static void buildMessages(Context context, LinearLayout column) {
+    static void openMessages(Pages pages, int direction) {
+        pages.open("Messages", direction, () -> pages.showOverview(true), (context, column) -> buildMessages(context, column, pages));
+    }
+
+    private static void buildMessages(Context context, LinearLayout column, Pages pages) {
         LinearLayout page = addGroup(context, column);
         addPageSwitch(context, page, "Notes button", null, "notes_button", Config.isNotesButtonEnabled());
         if (Config.isNotesBlocked()) greyOut(page.getChildAt(0));
         addPageSwitch(context, page, "Quiet chats button", null, "quiet_chats_button", Config.isQuietChatsButtonEnabled());
         addPageSwitch(context, page, "Day card", "Date and time spent", "day_card", Config.isDayCardEnabled());
-        addPageSwitch(context, page, "Hidden stories", "How many, at the end of the row", "caught_up_note", Config.isCaughtUpEnabled());
+        addPageSwitch(context, page, "Hidden stories", "An eye at the end of the row", "caught_up_note", Config.isStoriesEyeEnabled());
         if (!Config.isQuoicouviewEnabled()) greyOut(page.getChildAt(3));
-        addPageSwitch(context, page, "Cellar", null, "quiet_cellar", Config.isCellarEnabled());
         sealGroup(context, page);
+
+        LinearLayout cellar = addSection(context, column, "Cellar");
+        boolean cold = Config.isQuoicouviewEnabled();
+        addSwitch(context, cellar, "Cellar scene", cold ? "In place of the chats you keep quiet" : "Only in Cold Cellar", "Cellar scene",
+                Config.isCellarEnabled(), on -> {
+                    Config.putBoolean("quiet_cellar", on);
+                    MessagesPage.refresh();
+                    setAvailable(cellar.getChildAt(1), on);
+                });
+        addSectionRow(context, cellar, "Jars and barrels", null, () -> CellarSettings.openThings(pages, 1, null));
+        // On the page with the cellar or without it.
+        addSectionRow(context, cellar, "Stickers", null, () -> CellarSettings.openStickers(pages, 1, null));
+        sealGroup(context, cellar);
+        if (!cold) greyOut(cellar.getChildAt(0));
+        setAvailable(cellar.getChildAt(1), Config.isCellarShown());
 
         LinearLayout top = addSection(context, column, "From Instagram");
         addPageSwitch(context, top, "Search bar", null, "inbox_search", Config.isInboxSearchShown());
@@ -930,15 +1085,16 @@ public final class Settings {
     /** How many of the five things FrostAgram adds to the Messages page are there. */
     private static int messagesExtras() {
         return count(Config.isNotesButtonEnabled() && !Config.isNotesBlocked(), Config.isQuietChatsButtonEnabled(),
-                Config.isDayCardEnabled(), Config.isCaughtUpEnabled() && Config.isQuoicouviewEnabled(), Config.isCellarEnabled());
+                Config.isDayCardEnabled(), Config.isStoriesEyeEnabled() && Config.isQuoicouviewEnabled(), Config.isCellarShown());
     }
 
     private static void buildDisplay(Context context, LinearLayout column) {
         LinearLayout frost = addSection(context, column, "Frost");
         addPageSwitch(context, frost, "Rising frost", null, "frost_backdrop", Config.isFrostEnabled());
-        addSwitch(context, frost, "See-through bars", null, "See-through bars", Config.isGlassEnabled(), on -> {
+        addSwitch(context, frost, "See-through bars and windows", null, "See-through bars and windows", Config.isGlassEnabled(), on -> {
             Config.putBoolean("glass_bars", on);
-            MessagesPage.refresh();
+            MessagesPage.recolor();
+            Frost.refresh();
             // The search bar takes its look as it is made.
             Config.setNeedsRestart();
         });
@@ -1236,7 +1392,7 @@ public final class Settings {
 
             dialog.setContentView(frame);
             dialog.setCanceledOnTouchOutside(true);
-            styleWindow(dialog, 0, 0.6f);
+            styleWindow(dialog, 0, QUESTION_DIM);
             dialog.show();
         } catch (Throwable t) {
             Toast.makeText(context, "Unable to open confirmation", Toast.LENGTH_LONG).show();
@@ -1260,7 +1416,7 @@ public final class Settings {
     public static LinearLayout addCard(Context context, FrameLayout frame) {
         LinearLayout card = new LinearLayout(context);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(roundedRect(SURFACE_CONTAINER, CORNER_CARD, context));
+        card.setBackground(Glass.panel(context, CORNER_CARD));
         int pad = dp(context, 24);
         card.setPadding(pad, pad, pad, pad);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
@@ -1324,7 +1480,7 @@ public final class Settings {
         TextView label = new TextView(context);
         label.setText(text);
         label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f);
-        label.setTextColor(PRIMARY);
+        label.setTextColor(TITLE);
         label.setTypeface(titleTypeface(context));
         label.setPadding(dp(context, ROW_DP), dp(context, 18), dp(context, ROW_DP), dp(context, 2));
         parent.addView(label);
@@ -1341,8 +1497,8 @@ public final class Settings {
 
     /** Finish a group: its rows lie on the page itself, with a line between them that fades at both ends. */
     static void sealGroup(Context context, LinearLayout group) {
-        GradientDrawable line = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{0x007D9AA2, 0x3D7D9AA2, 0x3D7D9AA2, 0x007D9AA2});
+        int clear = Tint.of(Tone.RULE, 0x007D9AA2), grey = Tint.of(Tone.RULE, 0x3D7D9AA2);
+        GradientDrawable line = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{clear, grey, grey, clear});
         line.setSize(1, Math.max(1, dp(context, 0.75f)));
         group.setDividerDrawable(line);
         group.setDividerPadding(dp(context, ROW_DP));
@@ -1393,7 +1549,7 @@ public final class Settings {
     }
 
     /** A switch that takes effect at once: no restart, and not part of the permanent lock. */
-    static void addSwitch(Context context, LinearLayout parent, String label, String support,
+    static CellarSwitch addSwitch(Context context, LinearLayout parent, String label, String support,
                           String description, boolean on, Consumer<Boolean> action) {
         LinearLayout row = makeRow(context, parent, label, support);
         CellarSwitch toggle = new CellarSwitch(context);
@@ -1402,6 +1558,12 @@ public final class Settings {
         toggle.setOnCheckedChangeListener((button, checked) -> action.accept(checked));
         row.addView(toggle);
         row.setOnClickListener(v -> toggle.toggle());
+        return toggle;
+    }
+
+    /** The label in the same row as this switch. */
+    static TextView nameOf(CellarSwitch toggle) {
+        return (TextView) ((ViewGroup) ((ViewGroup) toggle.getParent()).getChildAt(0)).getChildAt(0);
     }
 
     private static void addRow(Context context, LinearLayout parent, String label, String key, boolean value) {
@@ -1447,10 +1609,10 @@ public final class Settings {
     /** Only where the name of a switch does not say enough. */
     private static String supportText(String key) {
         switch (key) {
-            case "block_reels": return "Reels in chats still open";
+            case "block_feed": return "Reels in chats still open";
             case "block_telemetry": return "What Instagram records about how you use it";
             case "limit_following_feed": return Config.isFeedBlocked() ? "The home feed is hidden now" : null;
-            case "ghost_dm_seen": return "Chats you read stay unread here too";
+            case "ghost_dm_seen": return "Only you see that you read a chat";
             case "force_sdr": return "Keeps bright videos from lighting up the screen";
             case "hide_toasts": return "Also requests for contacts and location";
             case "nav_show_home": return Config.isQuoicouviewEnabled() ? null : "Without it, these settings open from your profile";

@@ -6,7 +6,6 @@ import android.graphics.Canvas;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Shader;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -34,7 +33,7 @@ import android.window.OnBackInvokedDispatcher;
  */
 class PageSheet extends FrameLayout {
 
-    private static final int SCRIM = 0xB3000000;
+    private static final int SCRIM = 0x99000000;
     private static final int FADE_DP = 96;
     private static final long OPEN_MS = 260L;
     private static final long CLOSE_MS = 150L;
@@ -61,9 +60,7 @@ class PageSheet extends FrameLayout {
 
         card = new LinearLayout(context);
         card.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable shape = Settings.roundedRect(Settings.SURFACE_CONTAINER, Settings.CORNER_CARD, context);
-        shape.setStroke(Settings.dp(context, 1), Settings.OUTLINE_VARIANT);
-        card.setBackground(shape);
+        card.setBackground(Glass.panel(context, Settings.CORNER_CARD));
         card.setClipToOutline(true);
         card.setClickable(true);
 
@@ -116,12 +113,13 @@ class PageSheet extends FrameLayout {
         return sOpen != null;
     }
 
-    /** Show it on the page, growing from its lower corner or, if not, from its lower edge. */
-    void open(ViewGroup page, boolean fromCorner) {
+    /** Show it on the page, growing from its lower edge: from 0, the left corner, to 1, the right one. */
+    void open(ViewGroup page, float from) {
         closeNow();
         page.addView(this, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         sOpen = this;
+        showButtons(page, false);
         // Android 13's back gesture, and the back key before it.
         if (Build.VERSION.SDK_INT >= 33) back = Back.register(this);
         requestFocus();
@@ -130,7 +128,7 @@ class PageSheet extends FrameLayout {
         card.setScaleX(0.86f);
         card.setScaleY(0.86f);
         card.post(() -> {
-            card.setPivotX(fromCorner ? card.getWidth() : card.getWidth() / 2f);
+            card.setPivotX(card.getWidth() * from);
             card.setPivotY(card.getHeight());
             card.animate().scaleX(1f).scaleY(1f).setDuration(OPEN_MS)
                     .setInterpolator(new PathInterpolator(0.2f, 1.1f, 0.4f, 1f)).start();
@@ -141,6 +139,7 @@ class PageSheet extends FrameLayout {
         if (closing) return;
         closing = true;
         forgetBack();
+        showButtons((ViewGroup) getParent(), true);
         card.animate().scaleX(0.9f).scaleY(0.9f).setDuration(CLOSE_MS).start();
         animate().alpha(0f).setDuration(CLOSE_MS).withEndAction(() -> {
             if (sOpen == this) closeNow();
@@ -154,11 +153,20 @@ class PageSheet extends FrameLayout {
         if (sheet == null) return;
         sheet.forgetBack();
         sheet.animate().cancel();
+        showButtons((ViewGroup) sheet.getParent(), true);
         sheet.onGone();
         // Not from within a layout or drawing pass, which may be what found the page gone.
         new Handler(Looper.getMainLooper()).post(() -> {
             if (sheet.getParent() instanceof ViewGroup) ((ViewGroup) sheet.getParent()).removeView(sheet);
         });
+    }
+
+    /** The buttons in the page's corners would shine through the card. */
+    private static void showButtons(ViewGroup page, boolean show) {
+        for (int i = 0; page != null && i < page.getChildCount(); i++) {
+            View button = page.getChildAt(i);
+            if (button instanceof CornerButton) button.animate().alpha(show ? 1f : 0f).setDuration(CLOSE_MS).start();
+        }
     }
 
     /** Instagram may build the page anew under an open card, which is then on none. */

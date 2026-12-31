@@ -1,69 +1,51 @@
 package com.frostagram.extension;
 
 import android.content.Context;
-import android.graphics.drawable.Drawable;
-import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
-import android.widget.ImageView;
-import android.widget.LinearLayout;
-import android.widget.TextView;
 
 import java.lang.ref.WeakReference;
 
 /**
- * Ends a peek at the hidden stories ({@link CaughtUpNote}). While they show, it is between
+ * An eye that ends a peek at the hidden stories ({@link ShowStoriesButton}). While they show, it is between
  * "Messages" and "Requests", right under the tray, however far that was scrolled.
  */
-final class HideStoriesButton extends LinearLayout {
+final class HideStoriesButton extends StoriesEye {
 
-    private static final int HEIGHT_DP = 34, GAP_DP = 8;
+    private static final int WIDTH_DP = 72, HEIGHT_DP = 40, GAP_DP = 4;
 
     private static WeakReference<HideStoriesButton> sButton = new WeakReference<>(null);
 
     private HideStoriesButton(Context context) {
-        super(context);
-        setGravity(Gravity.CENTER_VERTICAL);
-        setPadding(Settings.dp(context, 12), 0, Settings.dp(context, 14), 0);
-        setBackground(Settings.ripple(Settings.RIPPLE, Glass.panel(context, 100f)));
-        Drawable eye = Settings.igIcon(context, Settings.PRIMARY,
-                "instagram_eye_off_pano_outline_24", "instagram_eye_off_outline_24");
-        if (eye != null) {
-            ImageView icon = new ImageView(context);
-            icon.setImageDrawable(eye);
-            LayoutParams lp = new LayoutParams(Settings.dp(context, 18), Settings.dp(context, 18));
-            lp.rightMargin = Settings.dp(context, 8);
-            addView(icon, lp);
-        }
-        TextView label = new TextView(context);
-        label.setText("Hide stories");
-        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
-        label.setTextColor(Settings.ON_SURFACE);
-        label.setTypeface(Settings.titleTypeface(context));
-        addView(label);
-        Press.onClick(this, v -> QuietStories.setPeeking(false));
+        super(context, WIDTH_DP, HEIGHT_DP, false);
+        setContentDescription("Hide stories");
     }
 
     /** Put the button on the page while stories are being peeked at, or take it off. */
     static void update(ViewGroup page) {
         HideStoriesButton button = sButton.get();
         boolean wanted = QuietStories.isPeeking() && QuietStories.hiddenCount() > 0
-                && Config.isCaughtUpEnabled() && !MessagesPage.isSearching();
+                && Config.isStoriesEyeEnabled() && !MessagesPage.isSearching();
         makeRoom(wanted && !Config.isInboxHeadingShown());
         if (button != null && (!wanted || button.getParent() != page)) {
-            if (button.getParent() instanceof ViewGroup) ((ViewGroup) button.getParent()).removeView(button);
-            sButton = new WeakReference<>(null);
+            remove();
             button = null;
         }
         if (!wanted || button != null) return;
         button = new HideStoriesButton(page.getContext());
         button.setVisibility(INVISIBLE);
-        page.addView(button, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+        page.addView(button, new FrameLayout.LayoutParams(Settings.dp(page.getContext(), WIDTH_DP),
                 Settings.dp(page.getContext(), HEIGHT_DP), Gravity.TOP | Gravity.LEFT));
         sButton = new WeakReference<>(button);
         Press.pop(button);
+    }
+
+    static void remove() {
+        HideStoriesButton button = sButton.get();
+        if (button != null && button.getParent() instanceof ViewGroup) ((ViewGroup) button.getParent()).removeView(button);
+        sButton = new WeakReference<>(null);
     }
 
     /** Without a row to be on, the stories' own row gets some space under them for it. */

@@ -22,6 +22,8 @@ BRIDGES = {
     "static String username(Object recipient)":
         "((com.instagram.pendingmedia.model.recipients.PendingRecipient) recipient).username",
     "static boolean isSearching(Object state)": "((Harness.Inbox) state).searching",
+    "static Object inboxOf(Object loader)": "((Harness.Loader) loader).inbox",
+    "static boolean loadMore(Object loader)": "((Harness.Loader) loader).more()",
 }
 STORY_BRIDGES = {
     "static String reelId(Object person)": "((Harness.Reel) person).id",
@@ -49,6 +51,32 @@ public class Harness {
     static class Heading { int waiting; Heading(int waiting) { this.waiting = waiting; } }
     static class Actions { int opened; boolean gone; void open() { if (gone) throw new IllegalStateException(); opened++; } }
     static class Inbox { boolean searching; int rebuilt; }
+    /** Has one more chat on each page. */
+    static class Loader { final Object inbox; final Row[] pages; int asked;
+        Loader(Object inbox, Row... pages) { this.inbox = inbox; this.pages = pages; }
+        boolean more() { if (++asked > pages.length) return false; Row row = pages[asked - 1];
+            QuietChats.onThread(row.key, false, 100 - asked, ""); QuietChats.onInboxList(new Update(row), INBOX); return true; } }
+
+    /** With everything quiet nobody scrolls, so the chats further down are asked for. */
+    static void further() throws Exception {
+        restart();
+        Row dora = new Row(new Key("700", "7"), "Dora"), emil = new Row(new Key("800", "8"), "Emil"), fay = new Row(new Key("900", "5"), "Fay");
+        QuietChats.setQuiet(new QuietChats.Chat("u:8", "Emil", ""), true);
+        Loader requests = new Loader(new Object(), dora), chats = new Loader(INBOX, dora, emil, fay);
+        QuietChats.onInboxList(new Update(ANNA_ROW), INBOX);
+        check("nothing to ask", QuietChats.pictureOf("u:8") == null);
+        QuietChats.onInboxLoader(requests);
+        QuietChats.onInboxLoader(chats);
+        QuietChats.onInboxList(new Update(ANNA_ROW), INBOX);
+        check("asked until he is known, and not of the requests: " + chats.asked, chats.asked == 2 && requests.asked == 0);
+        QuietChats.onInboxList(new Update(ANNA_ROW), INBOX);
+        check("everybody is known", chats.asked == 2);
+        QuietChats.setQuiet(new QuietChats.Chat("u:77", "Gone", ""), true);
+        for (int i = 0; i < 40; i++) QuietChats.onInboxList(new Update(ANNA_ROW), INBOX);
+        check("not for ever: " + chats.asked, chats.asked > 3 && chats.asked <= 15);
+        QuietChats.setQuiet(new QuietChats.Chat("u:77", "Gone", ""), false);
+        QuietChats.setQuiet(new QuietChats.Chat("u:8", "Emil", ""), false);
+    }
     static class Reel { String id; boolean watched, muted; long time, until, loaded; List<String> ids; Reel(String id) { this.id = id; } public String toString() { return id; } }
     static class Tray { int refreshed, asked; }
     static List<?> tray(Reel... reels) { return QuietStories.onTray(Arrays.asList((Object[]) reels), "9"); }
@@ -80,6 +108,10 @@ public class Harness {
             java.lang.reflect.Field f = QuietChats.class.getDeclaredField(name); f.setAccessible(true);
             ((Map<?, ?>) f.get(null)).clear();
         }
+        java.lang.reflect.Field opened = QuietChats.class.getDeclaredField("OPENED"); opened.setAccessible(true);
+        ((Set<?>) opened.get(null)).clear();
+        java.lang.reflect.Field pending = QuietChats.class.getDeclaredField("PENDING"); pending.setAccessible(true);
+        ((Map<?, ?>) pending.get(null)).clear();
         java.lang.reflect.Field until = QuietChats.class.getDeclaredField("sEveryoneUntil"); until.setAccessible(true); until.setLong(null, -1L);
         for (String name : new String[]{"sQuiet", "sEveryone", "sSeen"}) {
             java.lang.reflect.Field f = QuietChats.class.getDeclaredField(name); f.setAccessible(true); f.set(null, null);
@@ -124,6 +156,87 @@ public class Harness {
         expect("focus off: back to the list", inbox(), HEADER, BEN_ROW, GROUP_ROW);
         QuietChats.setQuiet(QuietChats.quietChats().get(0), false);
         expect("nobody quiet again", inbox(), HEADER, ANNA_ROW, BEN_ROW, GROUP_ROW);
+    }
+
+    /** The thread as Instagram asks it: its own answer, and then what the extension makes of that. */
+    static boolean unread(Key key, boolean instagram, long activity) { return QuietChats.isUnread(key, instagram, false, activity); }
+
+    /** Read with read receipts hidden: Instagram's servers go on calling it unread, but not this phone. */
+    static void privately() throws Exception {
+        QuietChats.onThread(ANNA, true, 1000, "");
+        QuietChats.onThread(BEN, false, 1010, "");
+        inbox();
+        QuietChats.setQuiet(find("Anna"), true);
+        Ghost.on = true;
+        check("new", unread(ANNA, true, 1000));
+        expect("a quiet chat with something new", inbox(), HEADER, ANNA_ROW, BEN_ROW, GROUP_ROW);
+        QuietChats.onSeen("100");
+        check("read", !unread(ANNA, true, 1000));
+        expect("gone once read", inbox(), HEADER, BEN_ROW, GROUP_ROW);
+
+        // Another one comes in while the chat is open. Instagram marks that by itself.
+        check("the next one is new", unread(ANNA, true, 1020));
+        QuietChats.onThread(ANNA, true, 1020, "");
+        check("until it is marked", !unread(ANNA, false, 1020));
+        QuietChats.onThread(ANNA, false, 1020, "");
+        android.os.SystemClock.now += 2500;
+        check("and still is", !unread(ANNA, false, 1020));
+        expect("read as it came in", inbox(), HEADER, BEN_ROW, GROUP_ROW);
+        restart();
+        check("still read after a restart, whatever the servers say", !unread(ANNA, true, 1020));
+        check("marked as unread by hand", QuietChats.isUnread(ANNA, true, true, 1020));
+        check("new again", unread(ANNA, true, 1030));
+
+        // Instagram sets the time of a new message a moment before the message itself.
+        QuietChats.onSeen("100");
+        QuietChats.onThread(ANNA, true, 1030, "");
+        QuietChats.onSeen("100");
+        int before = INBOX.rebuilt;
+        check("not there yet", !unread(ANNA, false, 1035));
+        check("looked at again soon", INBOX.rebuilt == before + 1);
+        check("now it is, and new", unread(ANNA, true, 1035));
+        android.os.SystemClock.now += 60000;
+        check("whatever it seemed", unread(ANNA, true, 1035));
+        check("a chat's own answer", !unread(ANNA, false, 1036));
+        android.os.SystemClock.now += 1000;
+        check("too early to be sure", !unread(ANNA, false, 1036) && unread(ANNA, true, 1036));
+
+        // The same person writes to another account of the user, in a chat of its own.
+        Key other = new Key("555", "1");
+        check("another chat with the same person", QuietChats.idOf(other).equals(QuietChats.idOf(ANNA)) && unread(other, true, 900));
+        QuietChats.onThread(other, true, 900, "");
+        QuietChats.onSeen("100");
+        check("reading one is not reading the other", unread(other, true, 900));
+        QuietChats.onThread(ANNA, true, 1036, "");
+
+        // Opened from a notification, before the inbox knew the chat.
+        QuietChats.onSeen("200");
+        check("Instagram's own answer", !unread(BEN, false, 1015));
+        android.os.SystemClock.now += 2500;
+        check("the same", !unread(BEN, false, 1015));
+        check("not one that was never opened", !unread(GROUP, false, 1005));
+        restart();
+        check("read as well", !unread(BEN, true, 1010));
+        check("that one is new", unread(GROUP, true, 1005));
+
+        // Written down by an older version: by person.
+        Config.putString("quiet_seen", new org.json.JSONArray().put(new org.json.JSONObject().put("id", "u:1").put("at", 2000L)).toString());
+        java.lang.reflect.Field seen = QuietChats.class.getDeclaredField("sSeen"); seen.setAccessible(true); seen.set(null, null);
+        check("still known", !unread(ANNA, true, 2000) && unread(ANNA, true, 2001));
+        QuietChats.onSeen("200");
+        QuietChats.onThread(BEN, true, 1016, "");
+        QuietChats.onSeen("200");
+
+        Ghost.on = false;
+        QuietChats.onSeen("300");
+        check("with read receipts Instagram knows", !unread(GROUP, false, 1040));
+        restart();
+        check("and is believed", unread(GROUP, true, 1040));
+        check("what was read before stays read", !unread(BEN, true, 1010));
+        check("nothing known", QuietChats.isUnread(null, true, false, 5) && !QuietChats.isUnread(null, false, false, 5));
+        QuietChats.setQuiet(QuietChats.quietChats().get(0), false);
+        for (Key key : new Key[]{ANNA, BEN, GROUP}) QuietChats.onThread(key, false, 1050, "");
+        inbox();
     }
 
     static void stories() {
@@ -860,6 +973,8 @@ public class Harness {
         hours();
         setHours();
         sound();
+        privately();
+        further();
         System.out.println("OK");
     }
 }

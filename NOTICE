@@ -15,8 +15,7 @@ This project is built with and attributes the following GPLv3 works:
 
 - FeurStagram (https://github.com/jean-voila/FeurStagram) — the content filters,
   the settings, the unlock timer, Ghost mode and most of the patches FrostAgram
-  started from. Its website, press kit and design files, where they are still in
-  this repository, are FeurStagram's own.
+  started from. Its website, press kit and design files are not part of FrostAgram.
 
 - Morphe (https://morphe.software) — the patcher and Gradle tooling used to
   build and apply the patches. Per the Morphe NOTICE (GPLv3 Section 7c), the

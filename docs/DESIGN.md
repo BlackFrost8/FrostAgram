@@ -5,8 +5,8 @@ lantern, in **black with cyan as the only accent**. The settings are its wall.
 
 Two hard rules:
 
-1. **One hue.** Cyan, and nothing else: no purple, no brand yellow, no red. The greys lean
-   slightly towards it. If something needs emphasis it gets the accent, more weight, or more
+1. **One hue.** Cyan, or the one colour picked under *Theme*, and nothing else: no purple, no brand
+   yellow, no red. Other hues are only the user's to add, under *Advanced*. The greys lean slightly towards it. If something needs emphasis it gets the accent, more weight, or more
    space — not another colour.
 2. **No bundled resources.** FrostAgram is merged into Instagram's APK by a patcher; it
    has no `res/` of its own. Every drawable is a `GradientDrawable` built at runtime, every
@@ -23,17 +23,25 @@ than inventing one locally; that is what keeps the surfaces consistent.
 
 ## Colour
 
+All values are for cyan, and that is how they are written in the code. In another theme each is the same
+shade of that colour (`Shade.of`). So these are fields, not constants: read them while drawing, never copy one
+into a constant, and wrap any other colour in `Tint.of`. With *Vibrancy* that shade is stronger
+(`Shade.vivid`), so never judge a colour by its lightness on a page. Whatever is drawn belongs to one of the elements in
+`Tone`, which can have a colour of its own: pass it along, `Tint.of(Tone.GLASS, 0xC8EBF0)`.
+
 | Token | Value | Used for |
 |---|---|---|
 | `SURFACE` | `#000000` | Page background |
-| `SURFACE_CONTAINER` | `#0C1518` | Cards, the notes panel |
+| `SURFACE_CONTAINER` | the page's | Blocks of text on a page. Cards are the same colour, see-through: `Glass.panel` |
 | `SURFACE_CONTAINER_HIGH` | `#15252A` | Tonal buttons, a card raised over a page |
 | `ON_SURFACE` | `#F0FAFC` | Primary text |
 | `ON_SURFACE_VARIANT` | `#9CB3B9` | Supporting text |
 | `UNLIT` | `#6F8990` | A lamp or an icon that is off |
 | `OUTLINE` | `#5E7A82` | Lines in charts |
 | `OUTLINE_VARIANT` | `#23383E` | Hairline borders |
-| `PRIMARY` | `#00FFFF` | The accent: what is lit or on, the names of pages and sections, the chosen button, progress, the update dot |
+| `PRIMARY` | `#00FFFF` | The accent: the chosen button, progress, the update dot |
+| `TITLE` | `#00FFFF` | The names of pages and sections |
+| `LAMP` | `#00FFFF` | Switches and icons that are lit |
 | `ON_PRIMARY` | `#00171C` | Text on a filled accent |
 | `ERROR` / `ON_ERROR` | same as `PRIMARY` / `ON_PRIMARY` | See below |
 | `RIPPLE` | `#2600FFFF` | Every pressed state |
@@ -148,8 +156,8 @@ Instagram's screens keep their layout and greys. Only its accents change, all in
 | Main buttons, count badges | `#0087A6`: their text is white, which cannot be read on `#00FFFF` |
 | Dot next to an unread chat | `#00FFFF` |
 
-Red stays where it means something (likes, deleting, errors), and so do verified ticks and the
-colours to pick from while making a story: those end up in what people post.
+Red stays where it means something (likes, deleting, errors), and so do the colours to pick from while
+making a story: those end up in what people post. Verified ticks follow the accent.
 
 ### The frost, and what floats on it
 
@@ -158,16 +166,30 @@ What FrostAgram adds to Instagram's pages shares them with its own views, so it 
 - **Backdrop.** Behind every page, Instagram's and FrostAgram's: a radial glow, `#06141A` in the middle through `#050C10` to `#04080A`, with particles
   in `PRIMARY` over it. They always rise, also when animations are turned off, and never take a
   tap. They fill the whole screen, status bar included. Never pure black: OLED
-  pixels that are off light up late, and text scrolling over them leaves a trail. Sheets and themed chats keep their own
+  pixels that are off light up late, and text scrolling over them leaves a trail. Themed chats keep their own
   background and get only the particles.
-- **Glass.** The day card, the caught-up note and *Hide stories* are `SURFACE_CONTAINER` at 70 %
-  with a 1dp `#1C2E33` hairline, so the frost shows through. Two lines at most. Instagram's search
-  bar is `#1C3036` at 55 %, no hairline.
+- **Windows.** Everything that opens over a page has the page's colour and no line around it. FrostAgram's cards
+  (`Glass.panel`) are 72 % solid over a 60 % scrim (76 % behind a question), Instagram's sheets 80 %, since they lie over photos and
+  captions. Nothing with an icon of its own may shine through one: the corner buttons fade while a card is open.
+- **Hidden stories.** Only an eye, 26dp: level with the pictures after the last story to show them, in the middle under the
+  stories to hide them again. No words, no shape behind it, and no eye while nothing is hidden. Screen readers get its name.
+- **Glass.** The day card is the same, without a scrim. Two lines at most. Instagram's search
+  bar is `#1C3036` at 55 %.
 - **Cellar.** No outlines: stone, wood and glass are pale, see-through shapes with uneven edges that
   show by the light they catch, and fade towards the ground. `PRIMARY` is only light: the lantern's,
   and what glows in the jars. The lantern sways by two degrees, the jars breathe at their own pace.
   No names, no faces. Only the button under it takes taps.
-- **Corner buttons.** Notes and quiet chats are bare `PRIMARY` icons: no disc, no edge.
+- **Stickers.** Things standing in the cellar: one colour, solid, with all the texture of the picture. They stand
+  behind the mist, in the layer they were given, and never glow. The lantern lights them, more on the side that faces it and
+  less further away. The one being moved has four corner marks, on its own page only.
+  Without the lantern they have one dim light all over and no lit edges, and without the cellar a brighter one (90 %).
+- **Barrels with something in them.** Open, with a dark inside and a thin pale rim. What is in one gets darker towards the
+  rim and never shows through the wood. Glass lets a good half of what is behind it through.
+- **Layers.** One row each, the one in front at the top, with a small picture and two short lines to drag it by. What is in a
+  barrel is indented under that.
+- **Corner buttons.** Bare `PRIMARY` icons, no disc and no edge, 16dp from the side and 12dp over the tab
+  bar: a sheet of paper on the left for the notes, a chat bubble on the right for the quiet chats. Each
+  card opens from its button's corner over a 60 % black scrim; a tap outside, the cross and Back all close it.
 - **Bottom bar.** No shape at all: the page fades to near black under the icons, over the whole
   width, and a pill of the search bar's colour marks the chosen one.
 - **Greys.** Dark greys keep their lightness and lose a third of their red, so `#25282D` is `#192931`.
@@ -175,9 +197,6 @@ What FrostAgram adds to Instagram's pages shares them with its own views, so it 
   `PRIMARY` for today, the same at 40 % for the days before, 22dp bars, one number at a time.
 - **No edges.** Nothing over the frost repeats the page's own colour, `#0C1014`: next to the frost
   it reads as a cut-out.
-- **Corner buttons.** 56dp glass discs 16dp from the edge, 12dp over the tab bar and 12dp apart:
-  a chat bubble in `PRIMARY` for the quiet chats and, over it, a sheet of paper for the notes. Their card opens from that corner over a 70 % black scrim;
-  a tap outside, the cross and Back all close it.
 - **Nothing is covered.** What does not fit next to the chats is not shown.
 
 ### App icon
@@ -195,6 +214,18 @@ it: `Settings.igIcon(context, tint, names...)` loads the first of the named draw
 (`instagram_eye_off_pano_outline_24`, ...) from the host app and tints it. The icons then
 match the rest of Instagram, and a name that disappears in a later build only drops the
 icon. In an alcove they are 30dp, `PRIMARY` or `UNLIT`; chevrons are 20dp, `ON_SURFACE_VARIANT`.
+
+### Theme page
+
+The lantern on top shows the colour, its code under it can be typed over. Then twelve colours, and
+two sliders whose tracks show what they lead to: *Color* goes around the hues, *Shade* from the
+deepest that can be read on black to nearly white. The page itself follows as the slider moves. Codes
+are in small letters: capitals are hard to tell apart in this font.
+
+*Vibrancy* is one row with a switch under the sliders. *Advanced* is plain text across from the page's name, no button, so that it is on the screen however many presets there are. Its list has one row per element with its colour at the
+end, and a ring around the ones that were picked. A preset is a spot in the theme's colour on the left and up to three others on the right. The page of an element shows a piece of the cellar, a word, a
+line or a disc in that colour, and has a third slider, *Strength*, from grey to full, next to *Shade*. Everything
+fits without scrolling.
 
 ### Switches
 

@@ -43,8 +43,6 @@ final class TimerPill {
 
     private static boolean registered;
     private static final int BLACK = 0xFF000000;
-    private static final int RUNNING_DOT = Settings.PRIMARY;
-    private static final int PAUSED_DOT = Settings.OUTLINE;
 
     /** Called once the main window exists; also ends a session that ran out while closed. */
     static void install(Context context) {
@@ -191,7 +189,7 @@ final class TimerPill {
             dot = new View(context);
             GradientDrawable round = new GradientDrawable();
             round.setShape(GradientDrawable.OVAL);
-            round.setColor(RUNNING_DOT);
+            round.setColor(Settings.PRIMARY);
             dot.setBackground(round);
             int dotSize = Settings.dp(context, 8);
             LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dotSize, dotSize);
@@ -289,7 +287,7 @@ final class TimerPill {
             boolean running = Timer.RUNNING.equals(Timer.state());
             long left = Timer.remainingMs();
             compactTime.setText(Timer.formatClock(left));
-            ((GradientDrawable) dot.getBackground()).setColor(running ? RUNNING_DOT : PAUSED_DOT);
+            ((GradientDrawable) dot.getBackground()).setColor(running ? Settings.PRIMARY : Settings.OUTLINE);
             bigTime.setText(Timer.formatClock(left));
             detail.setText((running ? "Unlocked: " : "Paused: ") + unlockedNames());
             pauseButton.setText(running ? "Pause" : "Resume");

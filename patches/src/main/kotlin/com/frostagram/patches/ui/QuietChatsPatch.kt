@@ -15,6 +15,7 @@ import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.reference.FieldReference
+import com.android.tools.smali.dexlib2.iface.reference.StringReference
 import com.android.tools.smali.dexlib2.iface.reference.TypeReference
 import com.frostagram.patches.privacy.DmSeenFingerprint
 import com.frostagram.patches.privacy.ghostModePatch
@@ -32,6 +33,8 @@ private const val RECIPIENT = "Lcom/instagram/pendingmedia/model/recipients/Pend
 private const val OBJECT = "Ljava/lang/Object;"
 private const val STRING = "Ljava/lang/String;"
 private const val LIST = "Ljava/util/List;"
+private const val FUNCTION = "Lkotlin/jvm/functions/Function0;"
+private const val SCROLLED = "USER_SCROLL"
 
 // Builds the row of one inbox chat from its thread. It counts how often the inbox was
 // entered under this preference key; the other users of the key return no object.
@@ -48,6 +51,13 @@ private object InboxRowFactoryFingerprint : Fingerprint(
 private object InboxListBuildFingerprint : Fingerprint(
     returnType = "V",
     strings = listOf("InboxViewModelGenerator.calculateAndApplyDiffUpdate"),
+)
+
+// Loads the inbox's chats page by page; this one asks for the first of them again.
+private object InboxLoaderFingerprint : Fingerprint(
+    returnType = "V",
+    strings = listOf("DirectInboxDataLoadCoordinator", "initial_snapshot"),
+    custom = { method, _ -> !AccessFlags.STATIC.isSet(method.accessFlags) && method.parameterTypes.size == 6 },
 )
 
 /** An interface and every interface it extends. */
@@ -74,8 +84,7 @@ val quietChatsPatch = bytecodePatch(
 
     extendWith(EXTENSION)
 
-    // Both hook the start of "mark as read". Ghost mode returns from there, so this
-    // patch has to be applied after it to come first in the method.
+    // What is read with read receipts hidden is only known here.
     dependsOn(ghostModePatch)
 
     execute {
@@ -140,6 +149,60 @@ val quietChatsPatch = bytecodePatch(
             """,
         )
 
+        // --- What counts as unread ---------------------------------------------------------
+
+        // Instagram goes by what its servers say, and with read receipts hidden those do not
+        // know what was read. So the answer passes by the extension, which does.
+        val threadTypes = mutableSetOf<String>()
+        classDefForEach { cls -> if (cls.interfaces.any { it == factory.params[threadIndex] }) threadTypes += cls.type }
+        val threadType = threadTypes.singleOrNull() ?: throw PatchException("Inbox thread is not one class: $threadTypes")
+        val threadClass = mutableClassDefBy(threadType)
+        fun own(method: Method) = threadClass.methods.singleOrNull {
+            it.name == method.name && it.returnType == method.returnType && it.params == method.params
+        } ?: throw PatchException("Inbox thread does not answer ${method.name}")
+        val answer = own(isUnread)
+        val keyOf = own(getKey)
+        val activityOf = own(activity)
+        // One of the reasons is that the user marked it as unread: the only Boolean asked for, kept
+        // among what the thread is made from, and with a getter of its own that asks for nothing else.
+        val storeType = answer.instructions.firstNotNullOfOrNull { it.fieldRef()?.takeIf { ref -> ref.definingClass == threadType } }?.type
+            ?: throw PatchException("Unread check reads nothing of its thread")
+        fun flag(method: Method, alone: Boolean): String? {
+            val body = method.implementation?.instructions?.toList().orEmpty()
+            val casts = body.indices.filter {
+                body[it].opcode == Opcode.CHECK_CAST &&
+                    ((body[it] as ReferenceInstruction).reference as TypeReference).type == "Ljava/lang/Boolean;"
+            }
+            val kept = body.mapNotNull { it.fieldRef() }.filter { it.definingClass == storeType }
+            if (casts.size != 1 || alone && kept.size != 1) return null
+            return body.take(casts.single()).mapNotNull { it.fieldRef() }.lastOrNull { it.definingClass == storeType }?.name
+        }
+        val mark = flag(answer, alone = false) ?: throw PatchException("Unread check no longer looks at a single flag")
+        val marks = threadClass.methods.filter {
+            it.returnType == "Z" && it.params.isEmpty() && !AccessFlags.STATIC.isSet(it.accessFlags) && flag(it, alone = true) == mark
+        }
+        val isMarked = marks.singleOrNull()
+            ?: throw PatchException("Inbox thread has no single getter for $mark: ${marks.map { it.name }}")
+        if (answer.implementation!!.registerCount < 7) throw PatchException("Unread check has no free registers")
+        val end = answer.instructions.indices.filter { answer.instructions[it].opcode == Opcode.RETURN }.singleOrNull()
+            ?: throw PatchException("Unread check has more than one end")
+        val result = (answer.instructions[end] as OneRegisterInstruction).registerA
+        if (result != 0) throw PatchException("Unread check answers in v$result")
+        answer.replaceInstruction(end, "invoke-virtual { p0 }, $threadType->${isMarked.name}()Z")
+        answer.addInstructions(
+            end + 1,
+            """
+                move-result v1
+                invoke-virtual { p0 }, $threadType->${keyOf.name}()$THREAD_KEY
+                move-result-object v2
+                invoke-virtual { p0 }, $threadType->${activityOf.name}()J
+                move-result-wide v3
+                invoke-static { v2, v0, v1, v3, v4 }, $QUIET->isUnread(${OBJECT}ZZJ)Z
+                move-result v0
+                return v0
+            """,
+        )
+
         // --- The finished list -------------------------------------------------------------
 
         val build = InboxListBuildFingerprint.method
@@ -190,6 +253,51 @@ val quietChatsPatch = bytecodePatch(
                 "${publish.definingClass}->${publish.name}($OBJECT)V",
         )
         build.addInstructions(0, "invoke-static/range { p0 .. p0 }, $QUIET->onInboxBuild($OBJECT)V")
+
+        // --- The next page of chats -----------------------------------------------------------
+
+        val loaderType = InboxLoaderFingerprint.classDef.type
+        // It takes what asked for it: a scroll, a tap or Instagram itself.
+        val loadMore = classDefBy(loaderType).methods.singleOrNull { method ->
+            method.returnType == "Z" && method.params.size == 1 && AccessFlags.PUBLIC.isSet(method.accessFlags) &&
+                !AccessFlags.STATIC.isSet(method.accessFlags) &&
+                runCatching { classDefBy(method.params.single()) }.getOrNull()?.methods?.any { start ->
+                    start.name == "<clinit>" && start.implementation?.instructions?.any {
+                        ((it as? ReferenceInstruction)?.reference as? StringReference)?.string == SCROLLED
+                    } == true
+                } == true
+        } ?: throw PatchException("Inbox loader has no single way to load more")
+        val reasonType = loadMore.params.single()
+        // Which inbox it is for, as it looks that up itself: field, invoke, move-result, check-cast.
+        val more = loadMore.implementation!!.instructions.toList()
+        val inboxField = more.indices.firstOrNull { i ->
+            i >= 3 && more[i].opcode == Opcode.CHECK_CAST &&
+                ((more[i] as ReferenceInstruction).reference as TypeReference).type == generatorType
+        }?.let { more[it - 3].fieldRef() }?.takeIf { it.definingClass == loaderType && it.type == FUNCTION }
+            ?: throw PatchException("Inbox loader no longer knows its inbox")
+
+        // It has no constructor of its own: whoever makes one fills it in.
+        val makers = mutableListOf<Pair<Method, Int>>()
+        classDefForEach { cls ->
+            cls.methods.forEach { method ->
+                method.implementation?.instructions?.forEachIndexed { index, it ->
+                    if (it.opcode == Opcode.NEW_INSTANCE &&
+                        ((it as ReferenceInstruction).reference as TypeReference).type == loaderType
+                    ) makers += method to index
+                }
+            }
+        }
+        val (maker, madeAt) = makers.singleOrNull() ?: throw PatchException("Inbox loader is made in ${makers.size} places")
+        mutableClassDefBy(maker.definingClass).methods.single {
+            it.name == maker.name && it.returnType == maker.returnType && it.params == maker.params
+        }.apply {
+            val loader = (instructions[madeAt] as OneRegisterInstruction).registerA
+            val init = instructions[madeAt + 1]
+            if (init.opcode != Opcode.INVOKE_DIRECT || (init as FiveRegisterInstruction).registerC != loader) {
+                throw PatchException("Inbox loader is no longer made all at once")
+            }
+            addInstructions(madeAt + 2, "invoke-static/range { v$loader .. v$loader }, $QUIET->onInboxLoader($OBJECT)V")
+        }
 
         // --- Marking as read ------------------------------------------------------------------
 
@@ -267,6 +375,28 @@ val quietChatsPatch = bytecodePatch(
             read("recipientIds", THREAD_KEY, keyPeople, LIST, LIST)
             read("fullName", RECIPIENT, names[0], STRING, STRING)
             read("username", RECIPIENT, names[1], STRING, STRING)
+            fill(
+                "inboxOf", OBJECT, OBJECT,
+                """
+                    check-cast p0, $loaderType
+                    iget-object v0, p0, $loaderType->${inboxField.name}:$FUNCTION
+                    invoke-interface { v0 }, $FUNCTION->invoke()$OBJECT
+                    move-result-object v0
+                    return-object v0
+                """,
+            )
+            fill(
+                "loadMore", OBJECT, "Z",
+                """
+                    check-cast p0, $loaderType
+                    const-string v0, "$SCROLLED"
+                    invoke-static { v0 }, $reasonType->valueOf($STRING)$reasonType
+                    move-result-object v0
+                    invoke-virtual { p0, v0 }, $loaderType->${loadMore.name}($reasonType)Z
+                    move-result v0
+                    return v0
+                """,
+            )
             fill(
                 "isSearching", OBJECT, "Z",
                 """

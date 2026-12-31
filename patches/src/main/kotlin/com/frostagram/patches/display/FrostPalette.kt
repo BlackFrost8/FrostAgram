@@ -6,7 +6,8 @@ import kotlin.math.roundToInt
 /**
  * What FrostAgram turns Instagram's own colours into. [brand] uses the same ramp as
  * FrostColors in the extension, which does this for ring colours that arrive while the app
- * runs. Change both together.
+ * runs. Change both together. In a theme of another colour, Tint in the extension turns each
+ * of these into the same shade of that one.
  */
 internal object FrostPalette {
     /** Filled things with white text or icons on them: main buttons, count badges. */

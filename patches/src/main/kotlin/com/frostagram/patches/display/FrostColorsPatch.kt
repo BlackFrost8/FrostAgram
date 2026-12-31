@@ -6,10 +6,12 @@ import app.morphe.patcher.extensions.InstructionExtensions.instructions
 import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.bytecodePatch
+import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.builder.instruction.BuilderArrayPayload
 import com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction31i
+import com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction31t
 import com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction51l
 import com.android.tools.smali.dexlib2.iface.Method
 import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
@@ -35,6 +37,16 @@ private val BASES = listOf("${THEME}BaseColors;", "${THEME}BasePrismColors;", "$
 /** The key of a ring's colours in the server's answer: "colors". */
 private val COLORS_KEY = "colors".hashCode().toLong()
 
+/** Greys that only a light theme has, for its lines and fields. */
+private val LIGHT_GREYS = setOf("GRAY_0300", "GRAY_0400", "GRAY_1", "GRAY_2", "GREY_1", "GREY_2")
+
+/** What a dark theme uses for its text, and for what is deleted. */
+private val DARK_TONES = mapOf(
+    "GRAY_0100" to FrostTone.TEXT, "GRAY_0" to FrostTone.TEXT, "GREY_0" to FrostTone.TEXT,
+    "GRAY_0700" to FrostTone.SECOND, "GRAY_4" to FrostTone.SECOND, "GREY_4" to FrostTone.SECOND,
+    "RED_0700" to FrostTone.RED, "RED_1000" to FrostTone.RED, "RED_6" to FrostTone.RED,
+)
+
 /** Steps of the brand gradient, today's and older ones, as Instagram writes them in code. */
 private val BRAND_STEPS = setOf(
     0xFFD600, 0xFF7A00, 0xFE1D37, 0xFF0169, 0xFF0069, 0xD300C5, 0x7638FA, 0xF77737, 0xFFDC80, 0x833AB4, 0xE1306C,
@@ -57,6 +69,34 @@ private val Instruction.color: Int?
         null
     }
 
+/** Put a colour in place of the instruction that loads one, by way of the theme. */
+private fun MutableMethod.replaceColor(index: Int, register: Int, color: Int) {
+    implementation!!.replaceInstruction(index, BuilderInstruction31i(Opcode.CONST, register, color))
+    addInstructions(
+        index + 1,
+        """
+            invoke-static/range { v$register .. v$register }, $TINT->themed(I)I
+            move-result v$register
+        """,
+    )
+}
+
+/** The same where it takes two registers: a plain colour, or one packed for Compose, for this element. */
+private fun MutableMethod.replaceWideColor(index: Int, register: Int, color: Int, packed: Boolean, tone: FrostTone? = null) {
+    val value = if (packed) color.toLong() shl 32 or tone.number else color.toLong() and 0xFFFFFFFFL
+    implementation!!.replaceInstruction(index, BuilderInstruction51l(Opcode.CONST_WIDE, register, value))
+    addInstructions(
+        index + 1,
+        """
+            invoke-static/range { v$register .. v${register + 1} }, $TINT->${if (packed) "packed" else "themed"}(J)J
+            move-result-wide v$register
+        """,
+    )
+}
+
+/** A colour of a theme to be replaced: where, the register, by what, and what it is for. */
+private data class Change(val index: Int, val register: Int, val color: Int, val tone: FrostTone?)
+
 // Reads a colour of a page laid out by the server, written as text.
 private object ServerColorFingerprint : Fingerprint(
     returnType = "I",
@@ -73,7 +113,7 @@ val frostColorsPatch = bytecodePatch(
 ) {
     compatibleWith(COMPATIBILITY_INSTAGRAM)
 
-    dependsOn(frostResourcesPatch)
+    dependsOn(frostResourcesPatch, themePatch)
 
     extendWith(EXTENSION)
 
@@ -163,24 +203,26 @@ val frostColorsPatch = bytecodePatch(
                 }
                 if (method.isIn(drawn)) {
                     val single = method.isBrandGradient()
-                    method.instructions.toList().forEachIndexed { index, instruction ->
-                        val code = method.implementation!!
-                        if (instruction is ArrayPayload && instruction.isBrandGradient()) {
-                            code.replaceInstruction(
+                    val before = method.instructions.toList()
+                    val filled = before.indices.filter {
+                        val target = (before[it] as? BuilderInstruction31t)?.takeIf { fill -> fill.opcode == Opcode.FILL_ARRAY_DATA }
+                        (target?.target?.location?.instruction as? ArrayPayload)?.isBrandGradient() == true
+                    }.toSet()
+                    // From the end: the theme's calls move what comes after them.
+                    for ((index, instruction) in before.withIndex().reversed()) {
+                        if (index in filled) {
+                            val register = (instruction as OneRegisterInstruction).registerA
+                            method.addInstructions(index + 1, "invoke-static/range { v$register .. v$register }, $TINT->themed([I)V")
+                        } else if (instruction is ArrayPayload && instruction.isBrandGradient()) {
+                            method.implementation!!.replaceInstruction(
                                 index,
                                 BuilderArrayPayload(4, instruction.colors().map { FrostPalette.brand(it!!)!! as Number }),
                             )
                         } else if (single) {
-                            val color = instruction.color?.let { FrostPalette.brand(it) } ?: return@forEachIndexed
+                            val color = instruction.color?.let { FrostPalette.brand(it) } ?: continue
                             val register = (instruction as OneRegisterInstruction).registerA
-                            code.replaceInstruction(
-                                index,
-                                if (instruction.opcode.setsWideRegister()) {
-                                    BuilderInstruction51l(Opcode.CONST_WIDE, register, color.toLong() and 0xFFFFFFFFL)
-                                } else {
-                                    BuilderInstruction31i(Opcode.CONST, register, color)
-                                },
-                            )
+                            if (instruction.opcode.setsWideRegister()) method.replaceWideColor(index, register, color, packed = false)
+                            else method.replaceColor(index, register, color)
                         }
                     }
                     gradients++
@@ -219,9 +261,9 @@ val frostColorsPatch = bytecodePatch(
             name.startsWith("LAVENDER_") || name.startsWith("ORANGE_") || name.startsWith("YELLOW_")
         fun FieldReference.isBlue() = name.startsWith("BLUE_") || name.startsWith("INDIGO_")
         fun FieldReference.color() = values[toString()]?.let { (it ushr 32).toInt() }
-        fun packed(color: Int) = color.toLong() shl 32
 
         var themes = 0
+        var dark = 0
         var replaced = 0
         var screens = 0
         classDefForEach classes@{ cls ->
@@ -239,16 +281,12 @@ val frostColorsPatch = bytecodePatch(
                 if (cls.methods.none { it.indigo().size in 1..8 }) return@classes
                 for (method in mutableClassDefBy(cls.type).methods) {
                     if (method.indigo().size !in 1..8 || method.params.any { "/barcelona/" in it }) continue
-                    method.instructions.toList().forEachIndexed { index, instruction ->
-                        val field = instruction.field ?: return@forEachIndexed
-                        if (instruction.opcode != Opcode.SGET_WIDE || !field.isBase() || !field.name.startsWith("INDIGO_")) {
-                            return@forEachIndexed
-                        }
-                        val color = field.color()?.let { FrostPalette.accent(it) } ?: return@forEachIndexed
-                        val register = (instruction as OneRegisterInstruction).registerA
-                        method.implementation!!.replaceInstruction(
-                            index,
-                            BuilderInstruction51l(Opcode.CONST_WIDE, register, packed(color)),
+                    for ((index, instruction) in method.instructions.toList().withIndex().reversed()) {
+                        val field = instruction.field ?: continue
+                        if (instruction.opcode != Opcode.SGET_WIDE || !field.isBase() || !field.name.startsWith("INDIGO_")) continue
+                        val color = field.color()?.let { FrostPalette.accent(it) } ?: continue
+                        method.replaceWideColor(
+                            index, (instruction as OneRegisterInstruction).registerA, color, packed = true, FrostTone.ofAccent(color),
                         )
                         screens++
                     }
@@ -257,7 +295,8 @@ val frostColorsPatch = bytecodePatch(
             }
             themes++
             val method = mutableClassDefBy(cls.type).methods.single { it.name == "<clinit>" }
-            val code = method.implementation!!
+            val changes = mutableListOf<Change>()
+            val isDark = method.instructions.none { it.opcode == Opcode.SGET_WIDE && it.field!!.isBase() && it.field!!.name in LIGHT_GREYS }
             // The theme's red is copied into the gradient next to orange, where it alone changes:
             // elsewhere it stands for likes and for deleting.
             val reds = mutableMapOf<Int, Int>()
@@ -266,9 +305,15 @@ val frostColorsPatch = bytecodePatch(
                 val register = (instruction as? OneRegisterInstruction)?.registerA ?: return@forEachIndexed
                 val field = instruction.field?.takeIf { instruction.opcode == Opcode.SGET_WIDE && it.isBase() }
                 val color = field?.color()
+                var tone: FrostTone? = null
                 val changed = when {
                     field != null && color != null && field.isBrand() -> FrostPalette.brand(color)
-                    field != null && color != null && field.isBlue() -> FrostPalette.accent(color)
+                    field != null && color != null && field.isBlue() ->
+                        FrostPalette.accent(color)?.also { tone = FrostTone.ofAccent(it) }
+                    // These keep their look until their element gets a colour of its own. Its cards and
+                    // fields pass through Frost.pageColor as they are drawn.
+                    field != null && color != null && isDark && field.name in DARK_TONES ->
+                        color.also { tone = DARK_TONES[field.name] }
                     register == gradientRed && instruction is TwoRegisterInstruction ->
                         reds[instruction.registerB]?.let { FrostPalette.brand(it) }
                     else -> null
@@ -278,14 +323,16 @@ val frostColorsPatch = bytecodePatch(
                     if (field != null && color != null && field.name.startsWith("RED_")) reds[register] = color
                     else reds.remove(register)
                 }
-                if (changed != null) {
-                    code.replaceInstruction(index, BuilderInstruction51l(Opcode.CONST_WIDE, register, packed(changed)))
-                    replaced++
-                }
+                if (changed != null) changes += Change(index, register, changed, tone)
             }
+            for ((index, register, color, tone) in changes.reversed()) {
+                method.replaceWideColor(index, register, color, packed = true, tone)
+            }
+            if (isDark) dark++
+            replaced += changes.size
         }
-        if (themes < 2 || replaced < 10 || screens == 0) {
-            throw PatchException("Compose themes were renamed ($themes found, $replaced and $screens colours)")
+        if (themes < 2 || dark == 0 || dark == themes || replaced < 10 || screens == 0) {
+            throw PatchException("Compose themes were renamed ($themes found, $dark dark, $replaced and $screens colours)")
         }
     }
 }

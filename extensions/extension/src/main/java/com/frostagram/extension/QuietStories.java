@@ -28,7 +28,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * Muted means gone: whatever they post, however it is watched, and in a peek too.
  *
  * Only the tray's list is shortened, not the stories themselves: a quiet person's
- * profile still shows theirs. {@link CaughtUpNote} brings back for a while those left out
+ * profile still shows theirs. {@link ShowStoriesButton} brings back for a while those left out
  * because their story was watched, but never someone muted or chosen to be quiet. They are
  * not counted either.
  *

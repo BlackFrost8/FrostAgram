@@ -77,9 +77,14 @@ is sent to Instagram: messages arrive and notify as usual, only the list is shor
 - **Identity.** A one-to-one chat is stored by the other person's account id, a group by
   its thread id, in the app's own preferences (`quiet_chats`). The chats offered on the
   settings page are the ones the inbox has listed since the app started.
-- **Ghost mode.** With *Hide read receipts* on, Instagram keeps an opened chat unread.
-  The start of "mark as read" is hooked ahead of Ghost mode, so a quiet chat still leaves
-  the list once opened.
+- **Ghost mode.** With *Hide read receipts* on, Instagram marks an opened chat as read on the phone, but
+  the request that would tell its servers is not sent: `GhostModePatch.kt` has the one method that sends it
+  report success instead. The servers therefore go on calling the chat unread. `QuietChats.isUnread` sits in
+  Instagram's own check for that and answers "read" for everything up to the message the chat was opened at, also
+  after a restart. A newer message, or marking the chat as unread by hand, makes it unread again. Instagram sets the
+  time of a new message a moment before the message itself, so what comes in while a chat is open only
+  counts as read once Instagram still says so two seconds later. This is kept per thread: the same
+  person's chat with another account of yours is not touched.
 - **Failure.** A chat whose state is unknown is shown. A signature that no longer matches
   fails the build rather than hiding messages at run time.
 
@@ -132,13 +137,16 @@ ids stays as Instagram made it.
   model of the notes out of the list and keeps it. The patch shows the extension the row types of
   every list being set up, and it remembers the one for notes. The button has that row type create
   and fill its own view in a card, so the notes, their updates and replying are Instagram's. If the
-  row type was never seen, the row stays in the list. Instants show under the buttons if they are
-  not blocked. Blocking *Notes* removes the button as well.
-- **Quiet chats button** (`QuietChatsButton.java`, `Pictures.java`). Under the notes button, while there is
-  anyone quiet or message requests have no other way in. Its card has a row for those, then lists the chosen chats, and with *Quiet everyone* the other hidden ones,
+  row type was never seen, the row stays in the list. It is in the lower left corner. Blocking *Notes* removes the button as well.
+- **Quiet chats button** (`QuietChatsButton.java`, `Pictures.java`). In the lower right corner, over Instants if they
+  are not blocked, while there is anyone quiet or message requests have no other way in. Its card has a row for those, then lists the chosen chats, and with *Quiet everyone* the other hidden ones,
   latest first. A dot on the button says there are requests. A tap sends Instagram's own link for a chat, `instagram://direct-thread`, to the
   screen it is on, with the thread's id, or the person's when the inbox has not loaded their chat
-  yet. Pictures come from the address Instagram got for them and are kept in memory only.
+  yet. Pictures come from the address Instagram got for them. One that does not arrive is asked for up to four
+  more times. Small copies are kept in the app's cache (`frostagram_faces`, at most 400), so the list is complete at once.
+  Instagram only loads older chats as the inbox is scrolled, and with most of them quiet there is nothing to scroll. So
+  while a chosen chat is still unknown, `QuietChats.askForMore` calls Instagram's own "load more", one page after the
+  other and at most 15 times after a start.
 - **Day card** (`DayCard.java`, `UsageClock.java`). Only shown when all chats fit on the screen
   with room left. The time is counted from when an Instagram screen is resumed until it is
   paused, and seven days of it are kept in the app's preferences (`usage_day`, `usage_ms`,
@@ -151,10 +159,42 @@ ids stays as Instagram made it.
   mist are added with every third frame of the frost, or on their own twenty times a second without
   it, or not at all when animations are turned off. It has no words. A tap opens the *Today* panel, and
   every other touch is passed on to the list under the drawing, so that can be pulled to refresh. While everyone is quiet, Instagram's round "+" for older chats after the last
-  row is transparent.
-- **Caught-up note** (`CaughtUpNote.java`). In Cold Cellar mode only. It lies over the story tray
+  row is transparent. *Cellar scene* (`quiet_cellar`) turns the drawing off, and so does turning off
+  Cold Cellar (`Config.isCellarShown`). `CellarArt` then paints nothing but the stickers, evenly lit and in the same
+  places; one that is in a barrel stays where that would be. Only a tap on a sticker opens *Today* then.
+- **Stickers** (`Stickers.java`, `CellarSettings.java`). `StickerPicker` is a small activity of FrostAgram's
+  own, declared by `StickerPickerPatch.kt`, that opens the gallery (or the photo picker, where there is none) or Android's file picker, and gets only
+  what was picked. It asks for no permission. Pictures inside other apps' private folders cannot be reached by any app.
+  `StickerFilter` takes a plain background out from the edges inwards and keeps how light and how solid each
+  point is, not its colour. It spreads the tones out, brings up small differences next to each other, so that a
+  black cloak still has its folds, and moves the whole towards the darkness of the cellar. A very dark picture that is
+  black along a whole side was cut from a black background: what is left of that fades out. `CellarArt` puts the
+  colours in while painting, so stickers follow the theme, and lights them from where the lantern hangs: they get
+  darker with the distance, and only edges that face it catch light. The filtered copy is at most 640 pixels wide or high. Next to
+  it is one with its own colours, at most 1280, which `StickerCrop` cuts from, so a crop can be undone. Both are in the app's
+  `frostagram_stickers` folder, where the cache cleaner does not go; place, size, angle, mirroring, crop and layer are in
+  `cellar_stickers`. With stickers in it, the
+  cellar also shows while nobody is quiet, if there is room. *Soft edge* (`StickerBrush.java`) is a page with a
+  brush. What it takes away is a third file, `.gone`, for the whole of the unfiltered copy, so that it stays in place when the
+  sticker is cropped anew; the filtered one has it taken out already. *All edges* (`StickerFilter.edges`) fades a shape by
+  how far each point is from its outline, and thin parts from their own middle, so that they do not vanish.
+- **Jars and barrels** (`Cellar.java`, `Thing.java`, drawn by `Wares.java`). At first they are arranged by `CellarArt`: a jar
+  per quiet chat and one or two barrels. The first change on *Jars and barrels* turns each into a thing of its own
+  (`cellar_things`), up to 40, and from then on their number no longer follows the chats, until *Reset*. A jar that is let go of
+  comes down on the shelf, barrel or ground under it. In a low cellar, which has one shelf, those without room are left out.
+  With nothing but stickers in it the cellar has no shelves. `cellar_dark` takes its lantern away: stone and stickers then have
+  the same dim light everywhere, and only the jars glow.
+- **Layers** (`Cellar.order`, `LayerSettings.java`). Stickers, jars and barrels are one list from the back to the front, and
+  `CellarArt` paints it in that order. A barrel takes out what is behind it, glass some of that. *Forward* and
+  *Backward* go past the next thing that touches the chosen one. While something is dragged, what is behind and what is in
+  front of it are two pictures, so it stays in its layer. As long as jars follow the chats, all of them are one layer.
+- **In a barrel.** A sticker or jar with the number of a barrel (`in`) has its place from that barrel's mouth, and moves and
+  turns with it. The barrel is painted in two parts with its contents between them, cut off at the front of the rim.
+  `CellarArt.move` puts it in when its foot is dragged into the mouth, makes it smaller if it is too wide for that, and has at
+  least a third of it stick out. It comes out, as big as before, once it is lifted off or pulled past a side or the bottom.
+- **The eye** (`ShowStoriesButton.java`). In Cold Cellar mode only, and only while somebody is left out. It lies over the story tray
   and follows its last picture; the tray's list stays Instagram's. `QuietStories` counts whom it
-  leaves out, and lets them through for five minutes after a tap, or until *Hide stories*
+  leaves out, and lets them through for five minutes after a tap, or until a tap on the other eye
   (`HideStoriesButton.java`), which has room under the stories for that time, or sits between
   "Messages" and "Requests" when those show. People
   muted in Instagram or chosen in *Quiet chats* are neither counted nor let through; those only
@@ -174,8 +214,9 @@ drops them once a row is built for another one.
 what the page is told about the list.
 
 ## Rising frost
-*Look → Frost* has two switches, both on by default: the frost behind every
-page, and see-through bars.
+*Look → Frost* has two switches, both on by default: the frost rising behind every
+page, and see-through bars. The glow it rises over is always there; the first switch only
+governs what moves.
 
 - **One frost** (`Frost.java`, `FrostParticles.java`). One particle per 9000 square dp of the
   window, at most 90, always moving up, at the same speed on a 60 and a 120 Hz screen.
@@ -190,9 +231,15 @@ page, and see-through bars.
   pages slide over it.
 - **Compose screens** (`FrostBackdropPatch.kt`) paint backgrounds with one function. The patch finds
   it through the chats of the inbox and has it leave the page's colour out; the view such a screen is
-  in is a tile. The light theme is not touched.
-- **Sheets and themed chats** keep what is behind them, with only the dust over it: sheets their
-  `#191C1F`, a chat the picture or gradient of its theme.
+  in is a tile. Circles are drawn past that function, so the greys of those are changed where Compose draws them, as
+  for the tails of the notes' bubbles. The light theme is not touched.
+- **Windows over a page** are Instagram's sheets, dialogs and menus. A sheet comes after `background_dimmer` in the
+  same parent, a dialog or menu is a window of its own. Their `#191C1F` becomes the colour of the page
+  (`Tint.window`), 80 % solid. A round shape keeps its class, since Instagram changes its corners as it is dragged,
+  and gets a colour filter: a tint would lose against Instagram's own filter. What has the same colour again within a
+  sheet paints only the dust, unless something lies under it, as the end of a list does: then it is solid.
+  A sheet over a reel has other colours, and keeps them.
+- **Themed chats** keep the picture or gradient behind them, with only the dust over it.
 - **Only the front one.** Instagram keeps several full-size layers on top of each other, and whole
   pages behind the one that shows. `Frost.findFront` finds the view that fills the window in front of
   everything, and what is behind it paints nothing. While a page slides or fades, all of them do.
@@ -265,6 +312,51 @@ same ramp.
   of its own as they are shown. Each is sampled once it has arrived, and recoloured with a colour
   matrix if the brand's gradient is all the colour it has.
 
+### A theme of another colour
+All of the above is written down in cyan. With another colour picked under *Theme*, each shade is
+exchanged for the same shade of that colour as it is used:
+
+- **Vibrancy** (`theme_vivid`) passes the result on to `Shade.vivid`: a greyish shade gets more of its hue and a dark one
+  a little lighter, greys without any hue, white and the accent stay as they are, and fills under white text stay dark
+  enough for it. The cellar and the frost are drawn a third more solid. It works with cyan too.
+- **What a shade becomes** is `Shade.of`: every one is some black, some cyan and some white, and only the
+  cyan is exchanged. The accent becomes exactly the colour. Fills under white text and dark greys never get
+  lighter than they were, since yellow is much lighter than cyan, for example. Close friends stay
+  blue, or get Instagram's green back in a blue theme. A colour too dark to be read on black is brightened.
+- **FrostAgram's own pages** ask `Tint.of` for each colour as they are drawn, so they change at once.
+- **Colours in Instagram's code** go through `Tint.themed` right after they are loaded; the colours patch
+  puts the calls there.
+- **Colours among Instagram's resources** cannot be changed in the app, but Android 11 and later lets an
+  app lay a second resource table over its own. `TintTable` writes one with only the colours
+  the patches touched, by their names, and `Tint.load` hands it to Android for each screen, right before
+  Instagram makes its own copy of that screen's resources (`ThemePatch.kt`).
+
+The last two take effect with a restart, which *Done* offers. On Android 9 and 10 there is no *Theme*
+button. With cyan and no Vibrancy none of this runs. Should Instagram fail to start twice in a row with another
+colour, or be closed within its first three seconds both times, FrostAgram goes back to plain cyan by itself, as
+the settings could not be reached otherwise.
+The app's icon and Android's own launch screen are drawn before the app runs, and stay cyan.
+
+**Elements with a colour of their own** are the entries of `Tone.java`. Each has a place in the list, the
+shade it has without a choice, and how light or dark it may be, so that text on it or in it stays readable.
+`theme_tones` holds the chosen ones. Only the twelve colours at the top of *Theme* clear it (`Tint.show`).
+
+A **preset** (`Preset.java`, `theme_presets`) is all of it at once: the theme's colour, the elements' own ones and Vibrancy.
+Up to twelve can be kept under *Theme*. The one that matches the colours of now has a ring, and can be removed.
+- FrostAgram's pages and the cellar ask `Tint.of(Tone, shade)`. Within an element its shades keep their distance:
+  a picked colour replaces the main one and the rest move with it.
+- The patches give every colour they touch the element it belongs to (`FrostTone.kt`, in the same order as
+  the first entries of `Tone.java`): in the code as a number passed to `Tint.themed`, among the resources as part
+  of the name, `frostagram_<element>_<shade>`.
+- Windows and sheets have the colour picked for *Background* until they get their own (`Tint.window`).
+- Text, icons and lines are not cyan and stay Instagram's until one is picked. Only the dark theme's
+  values are replaced (`values-night`); the light theme keeps its own.
+- The fallback to cyan after two failed starts clears Instagram's elements as well.
+- Picking a colour for the theme clears all of them.
+
+`tests/test_theme.py` covers the shades, that text stays readable in them, the elements and the table,
+`tests/test_frost_colors.py` that `Tone.java` and `FrostTone.kt` agree, and `tests/test_stickers.py` the filter.
+
 ## Content response filtering
 Instagram sends requests through its own Tigon transport, with its own authentication,
 parameters, scheduling and retries. FrostAgram no longer throws a network error to
@@ -309,14 +401,19 @@ accounts** toggle.
 
 Reels in the feed are ordinary posts (`media_or_ad`) or suggested ones (`explore_story`); only the
 media says what it is. The media parser hands every `product_type` it reads to `Block`, and a unit
-whose media said `clips` ends up empty when **Reels** is blocked, the way a sponsored one does for
-**Ads**. Not while Home is hidden, as in Cold Cellar mode: its page is kept alive, and with too few
+whose media said `clips` ends up empty when the Home feed is blocked, the way a sponsored one does for
+**Ads**. Not while the Home page itself is hidden, as in Cold Cellar mode: its page is kept alive, and with too few
 posts its loading circle would never stop. The parser tells its fields apart by the hash of their names, so the patch finds the branch
 by the hash of `product_type`.
 
+## Reels and Home
+Reels have no setting of their own. `Config.isReelsBlocked` is true while the Home feed is blocked or the Home
+icon is not in the bottom bar, as in Cold Cellar, and all rules about reels ask that. An installation with the
+permanent lock that had blocked Reels before keeps them blocked. `tests/test_reels_rule.py` covers it.
+
 ## Stored reels
 Instagram keeps the last reels it got for the Reels tab in the account's preferences, among settings
-that have to stay. `ReelsCachePatch.kt` makes that one read return nothing while **Reels** is blocked.
+that have to stay. `ReelsCachePatch.kt` makes that one read return nothing while Reels are blocked.
 
 ## Following feed only
 A fingerprint matches the main-feed request class (by its debug-string shape)
@@ -437,7 +534,7 @@ FrostAgram/
 │       ├── settings/             # Settings entry points (tab bar) + Back history
 │       ├── quoicouview/          # Stories tray as a row of the Direct inbox
 │       ├── signature/            # Signing-cert trust bypass (deep links)
-│       ├── display/              # Force SDR, grayscale, FrostAgram colours
+│       ├── display/              # Force SDR, grayscale, FrostAgram colours, theme
 │       ├── system/               # Notifications and links on their way to Android
 │       ├── debug/                # ADB settings bridge (dev only, --debug)
 │       └── clone/                # Side-by-side package/label rename
@@ -452,8 +549,26 @@ FrostAgram/
         ├── CellarSwitch.java     # The switch
         ├── Display.java          # Window colour-mode control (No HDR)
         ├── FrostColors.java      # Colours of story rings
+        ├── Tint.java             # The theme's colour, in FrostAgram's pages and in Instagram
+        ├── Shade.java            # What a shade of cyan is in another colour
+        ├── TintTable.java        # Writes those colours the way Android reads them
+        ├── ThemeSettings.java    # The page that picks it
+        ├── Tone.java             # The elements that can have a colour of their own
+        ├── ToneSettings.java     # The Advanced page, and the one of each element
+        ├── Preset.java           # All colours at once, to come back to
         ├── Frost.java            # The frost behind every page
         ├── MessagesPage.java     # Extras of the Messages page (card, note, button)
+        ├── StoriesEye.java       # An eye: ShowStoriesButton after the last story, HideStoriesButton under them
+        ├── CellarScene.java      # The cellar in place of quiet chats, painted by CellarArt
+        ├── Cellar.java           # What is in it, and in front of what
+        ├── Item.java             # Anything in it: a Sticker or a Thing
+        ├── Thing.java            # A jar, bottle or barrel, drawn by Wares
+        ├── CellarSettings.java   # The pages that change it, each with a Vault
+        ├── LayerSettings.java    # The page with its layers
+        ├── StickerBrush.java     # The page that softens a sticker's edge
+        ├── Stickers.java         # The pictures in it, with StickerFilter
+        ├── StickerPicker.java    # Opens the gallery or the file picker for them
+        ├── StickerCrop.java      # The page that crops one
         ├── NotesButton.java      # Notes in a card opened from a button
         ├── QuietChatsButton.java # The list of quiet chats, opened from a button
         ├── FocusTimes.java       # Set hours of focus
@@ -471,8 +586,8 @@ FrostAgram/
 
 ## Design
 
-FrostAgram's own screens are part of one cold cellar, in black with cyan as the only
-accent, and everything is drawn in code because the mod has no resources of its own
+FrostAgram's own screens are part of one cold cellar, in black with a single accent, cyan
+unless another is picked, and everything is drawn in code because the mod has no resources of its own
 but its font. The tokens, shapes, type scale, component rules and the
 window-inset requirements are written down in [DESIGN.md](DESIGN.md); read it
 before changing or adding any UI.

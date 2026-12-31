@@ -9,6 +9,44 @@ FrostAgram starts here (December 2026), from FeurStagram `v458-0-0-58-163`.
 
 ### Added
 
+- **Theme.** The button at the top of the settings picks a colour: one of twelve, any with the two
+  sliders, or by its code. Everything that was cyan becomes the same shade of it: FrostAgram's pages at
+  once, Instagram's own buttons, links, rings and greys after the restart that *Done* offers. Close friends
+  stay blue, or turn green when your colour is a blue. The app icon stays cyan. Needs Android 11.
+- **Advanced colours.** At the top of *Theme*, next to its name. 43 single things can have a colour of their own: the
+  lantern, the jars, stone, wood, ice and stickers of the cellar, the buttons on Messages, the frost and what
+  is behind it, Instagram's buttons, links, text, icons, lines, sheets, rings and dots, and FrostAgram's own
+  pages. Each can go back to the theme alone, or all of them at once. One of the twelve
+  colours at the top of *Theme* brings all of them back to it; the two sliders and the code leave them alone.
+- **Windows in the page's colour.** The notes, the quiet chats, comments, options, sharing and questions no
+  longer have a colour of their own and a line around them: they take the *Background* colour and let some of what is
+  behind them through. *Cards* and *Sheets and cards* under *Advanced* can still have their own. *Display → See-through bars
+  and windows* makes them solid.
+- **An eye for the hidden stories.** After the last story there is only an eye while some are hidden. A tap shows them, and the
+  same eye under the stories hides them again. No words. Its colour is under *Advanced*.
+- **Vibrancy.** A switch under *Theme* that makes every shade of the colour stronger, in Instagram as well
+  after the restart, and the cellar brighter.
+- **Stickers in the cellar.** *Messages → Stickers* puts your own pictures into it, up to twelve, from the
+  gallery with all its albums or from the phone's files. They keep their folds, faces and textures in the
+  colour of the theme, and are lit by the cellar's lantern; a plain background is taken out. Drag, resize, turn,
+  mirror, crop or remove them on the same page. *Soft edge* is a brush that
+  fades a sticker wherever it goes, so that it blends in, and *Restore* brings that back. *All edges* does the whole
+  outline at once.
+- **Layers.** Stickers, jars and barrels stand behind or in front of each other. *Backward* and *Forward* go one
+  step, and *Layers* shows all of them as a list to drag into order. What is behind a jar shows through the glass.
+- **Your own jars and barrels.** *Messages → Jars and barrels* adds, removes, moves, resizes and turns them. As long as
+  nothing is changed there, there is still a jar for each quiet chat, and *Reset* brings that back.
+  The *Lantern* switch takes the light away. Without any jars, bottles or barrels the shelves are gone as well.
+- **Things in barrels.** Drag a sticker, jar or bottle down into a barrel and it opens for it. It sticks out as far as
+  you drag it, and goes wherever the barrel goes. Lifted out, or pulled below the barrel, it is in front of it.
+- **Colour presets.** *Theme → Save these colors* keeps the colour, everything chosen under *Advanced* and Vibrancy
+  together. A tap brings all of it back.
+- **Read without being seen.** With *Hide read receipts* on, a chat you opened counts as read for you: it
+  is no longer marked as new, and a quiet one leaves the list again. The other person sees nothing.
+- **The cellar without the scene.** *Messages → Cellar scene* turns the drawing off and leaves everything
+  else of Cold Cellar as it is. It also goes with Cold Cellar itself. Your stickers stay on Messages either way, and can
+  still be added, moved and changed.
+- **What Cold Cellar changes.** The small *i* next to its name in the settings says so, for on and for off.
 - **New settings.** The front page is a cellar wall: a lantern that burns while Cold Cellar is on, and
   nine alcoves, each a page, lit while something in it is on. Pages have no cards and hardly any
   explanations. *Quiet chats* has a page of its own, the switches for the story row are in *Feed*, the
@@ -39,12 +77,12 @@ FrostAgram starts here (December 2026), from FeurStagram `v458-0-0-58-163`.
   default, removes everyone whose story you already watched, until they post a new one. Both
   take effect at once.
 - **Rising frost.** Glowing cyan dust rises slowly behind every page, from your chats to
-  FrostAgram's own settings. The switch is in *Look*.
+  FrostAgram's own settings. The switch is in *Look*; the dark glow behind the pages stays without it.
 - **A fuller Messages page.** Hiding people leaves a lot of black, so the page has something
   of its own now: a small card under the chats
-  with the date, today's time in the app and the number of chats, and a note after the last
-  story that says you are all caught up. Tap that note to see the stories left out for five
-  minutes, or until you tap *Hide stories* under them. People you muted in Instagram are not
+  with the date, today's time in the app and the number of chats, and an eye after the last
+  story. Tap it to see the stories left out for five
+  minutes, or until you tap the eye under them. People you muted in Instagram are not
   among them, nor those on your quiet list, who only show with a new story. Each has a switch in the new
   *Messages* settings.
 - **No accounts to follow back.** *Suggestions* (it was *Suggested accounts*) now also hides the people Instagram lists
@@ -56,33 +94,36 @@ FrostAgram starts here (December 2026), from FeurStagram `v458-0-0-58-163`.
 - **Glass bars.** The bottom bar has no edge any more: the page fades out under its icons. The
   search bar over your chats is see-through. The switch is next to the frost's.
 - **Exactly cyan.** The accent is pure cyan, `#00FFFF`, in FrostAgram's pages and in Instagram's links,
-  switches, icons, dots and story rings. Only fills with white text on them are deeper. The logo
+  switches, icons, dots and story rings. Only fills with white text on them, such as buttons, counts and "New" labels, are deeper. The logo
   has the same cyan and a softer glow.
 - **Frosty greys.** Instagram's dark greys, on buttons, fields and sheets, lean towards the frost,
   as light or dark as before. Its yellow, pink and purple illustrations are cyan.
-- **Notes behind a button.** The row of notes above the chats is gone; a round button in the
-  corner, where Instagram puts Instants, opens them in a card. They work as before, and the
-  switch brings the row back.
-- **Your quiet chats in one tap.** A second button in that corner lists everyone on your quiet
-  list, so you can open a chat without waiting for a message. It stays quiet. The notes button
-  above it has a new icon, a sheet of paper.
+- **Notes behind a button.** The row of notes above the chats is gone; a button in the lower
+  left corner, a sheet of paper, opens them in a card. They work as before, and the switch brings the
+  row back.
+- **Your quiet chats in one tap.** A button in the lower right corner lists everyone on your quiet
+  list, so you can open a chat without waiting for a message. It stays quiet.
 - **A cellar for the quiet chats.** With everyone quiet, the Messages page was almost empty. Where
   the chats would be there is a cold cellar of stone now, with a lantern, a barrel and jars that glow.
   Tap it for your day and the focus timer. It grows with the room that is left, up to two shelves
-  of jars, a second barrel and a stone floor, and goes when your chats need it. The switch, *Cellar*, is in *Messages*.
+  of jars, a second barrel and a stone floor, and goes when your chats need it. The switch, *Cellar scene*, is in *Messages*.
 - **App icon.** A snowflake as the lens of Instagram's camera, black and cyan. The launch
   screen shows it too.
 - **Cyan instead of Instagram's gradient.** Story rings go from light to deep cyan, close
   friends' rings and labels are dark blue, and the yellow, red and purple gradient is cyan
   wherever Instagram draws it. Links, buttons, switches, count badges and the dot next to
-  unread chats are cyan too. Likes, warnings, verified ticks and the colours you can pick
-  for a story keep theirs.
+  unread chats are cyan too, and so are verified ticks. Likes, warnings and the colours you can
+  pick for a story keep theirs.
 
 ### Changed
 
+- **Reels go with Home.** They have no switch of their own any more, neither in *Hidden* nor in *Bottom
+  bar*. Where the Home feed shows, so do Reels; where it is hidden, as in Cold Cellar, so are they. A reel
+  in a chat, a story or a profile opens either way.
 - **A project of its own.** The code, the files and the app's *About* page are FrostAgram's, with credit
   to FeurStagram, Morphe and Piko. FeurStagram's updates, which lack all of this, are no longer
-  offered, and its support and announcement pages are gone.
+  offered, and its support and announcement pages are gone. So are its website, press kit and logos from
+  this repository.
 - **Quoicouview mode is called Cold Cellar.** Only the name is new; your settings stay.
 - **Nothing but your stories and chats on Messages.** The search bar and the words "Messages" and
   "Requests" are gone. Message requests open from the quiet chats button. Two switches in *Messages
@@ -107,7 +148,7 @@ FrostAgram starts here (December 2026), from FeurStagram `v458-0-0-58-163`.
 - **Buttons in another font.** On phones with a font of your own, FrostAgram's buttons and section
   labels used that one next to its own. They all match now.
 - **Custom unlock time on Android 9.** Picking one closed the app there.
-- **Reels showing while blocked.** *Reels* only emptied two of the Reels tab's pages. It now covers all
+- **Reels showing while blocked.** The switch only emptied two of the Reels tab's pages. It now covers all
   of them ("For you", "Following", "Friends"), the reels Instagram had stored on the phone, and the
   reels between the posts of the Home feed, those of people you follow included. Photos and
   carousels stay, and a reel in a chat, a story or a profile still opens.

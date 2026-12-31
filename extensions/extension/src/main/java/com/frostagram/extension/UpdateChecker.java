@@ -576,7 +576,7 @@ public final class UpdateChecker implements Runnable {
 
             dialog.setContentView(frame);
             dialog.setCanceledOnTouchOutside(true);
-            Settings.styleWindow(dialog, 0, 0.6f);
+            Settings.styleWindow(dialog, 0, Settings.QUESTION_DIM);
             dialog.show();
         } catch (Throwable ignored) {
         }
@@ -699,7 +699,7 @@ public final class UpdateChecker implements Runnable {
 
             dialog.setContentView(frame);
             dialog.setCanceledOnTouchOutside(true);
-            Settings.styleWindow(dialog, 0, 0.6f);
+            Settings.styleWindow(dialog, 0, Settings.QUESTION_DIM);
             dialog.show();
             availablePrompt = new WeakReference<>(dialog);
             // Count the next REMINDER_EVERY launches from this one.

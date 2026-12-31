@@ -652,7 +652,43 @@ public final class DebugBridge {
         if (view.getTranslationY() != 0) line.append(" ty=").append(view.getTranslationY());
         if (view.getAlpha() != 1f) line.append(" alpha=").append(view.getAlpha());
         if (view instanceof ViewGroup) line.append(" children=").append(((ViewGroup) view).getChildCount());
+        if (view.getBackground() != null) line.append(" bg=").append(paint(view.getBackground()));
+        if (view.getForeground() != null) line.append(" fg=").append(paint(view.getForeground()));
         return line.toString();
+    }
+
+    /** What a background is made of, and the colour in its middle. */
+    private static String paint(android.graphics.drawable.Drawable drawable) {
+        StringBuilder out = new StringBuilder(drawable.getClass().getSimpleName());
+        if (drawable instanceof android.graphics.drawable.LayerDrawable) {
+            android.graphics.drawable.LayerDrawable layers = (android.graphics.drawable.LayerDrawable) drawable;
+            out.append('(');
+            for (int i = 0; i < layers.getNumberOfLayers(); i++) {
+                if (layers.getDrawable(i) != null) out.append(i == 0 ? "" : ",").append(paint(layers.getDrawable(i)));
+            }
+            return out.append(')').toString();
+        }
+        if (drawable instanceof android.graphics.drawable.ColorDrawable) {
+            if (drawable.toString().startsWith("Tile")) out.append('(').append(drawable).append(')');
+            return out.append(String.format("#%08x", ((android.graphics.drawable.ColorDrawable) drawable).getColor())).toString();
+        }
+        if (drawable instanceof android.graphics.drawable.GradientDrawable) {
+            android.content.res.ColorStateList own = ((android.graphics.drawable.GradientDrawable) drawable).getColor();
+            out.append(own == null ? "(no colour)" : String.format("(#%08x)", own.getDefaultColor()));
+            if (drawable.getColorFilter() != null) out.append("filtered ");
+        }
+        try {
+            android.graphics.Rect bounds = new android.graphics.Rect(drawable.getBounds());
+            android.graphics.Bitmap small = android.graphics.Bitmap.createBitmap(200, 200, android.graphics.Bitmap.Config.ARGB_8888);
+            drawable.setBounds(0, 0, 200, 200);
+            drawable.draw(new android.graphics.Canvas(small));
+            drawable.setBounds(bounds);
+            drawable.invalidateSelf();
+            out.append(String.format("#%08x corner #%08x edge #%08x", small.getPixel(100, 100), small.getPixel(0, 0), small.getPixel(100, 0)));
+        } catch (Throwable t) {
+            out.append(" not drawn: ").append(t.getClass().getSimpleName());
+        }
+        return out.toString();
     }
 
     private static String indent(int level) {

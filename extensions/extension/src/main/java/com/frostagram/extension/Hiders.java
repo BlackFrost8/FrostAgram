@@ -46,8 +46,7 @@ public final class Hiders {
         // Bottom-navigation icons, each shown/hidden independently. These use the
         // inverted "nav_show_<tab>" preference (true = shown). Home has its own
         // hider: it carries the settings gesture, so it may only go when another
-        // icon stays to take it over. Reels defaults to hidden, matching the old
-        // "blocking reels hid its tab" behaviour.
+        // icon stays to take it over. Reels has no switch: its icon goes with Home.
         observer.addOnGlobalLayoutListener(new HomeTabHider(root));
         observer.addOnGlobalLayoutListener(new VisibilityHider(root, "nav_show_search", true, true, null, "search_tab"));
         observer.addOnGlobalLayoutListener(new VisibilityHider(root, "nav_show_reels", false, true, null, "clips_tab"));

@@ -13,8 +13,8 @@ import java.lang.ref.WeakReference;
 import java.util.List;
 
 /**
- * Everyone's notes behind a round button ({@link CornerButton}), in the corner of the Messages page where
- * Instagram puts Instants, instead of in a row over the chats.
+ * Everyone's notes behind a button ({@link CornerButton}) in the lower left corner of the Messages page,
+ * instead of in a row over the chats.
  *
  * The row is taken out of the inbox's list as it comes by ({@link Hiders#onListUpdate})
  * and kept. A tap on the button has Instagram's own row type draw it in a card that
@@ -81,8 +81,7 @@ public final class NotesButton {
         CornerButton button = sButton.get();
         boolean wanted = isOn() && sNotes != null && sRowType.get() != null && !MessagesPage.isSearching();
         if (!wanted) {
-            if (button != null) button.remove();
-            sButton = new WeakReference<>(null);
+            remove();
             if (sSheet != null) PageSheet.closeNow();
             return;
         }
@@ -93,8 +92,14 @@ public final class NotesButton {
         sButton = new WeakReference<>(button);
     }
 
+    static void remove() {
+        CornerButton button = sButton.get();
+        if (button != null) button.remove();
+        sButton = new WeakReference<>(null);
+    }
+
     static int place(ViewGroup page, int bottom) {
-        return CornerButton.place(sButton.get(), page, bottom);
+        return CornerButton.place(sButton.get(), page, true, bottom);
     }
 
     // --- The card with the notes --------------------------------------------------------
@@ -106,7 +111,7 @@ public final class NotesButton {
         ViewGroup page = (ViewGroup) button.getParent();
         try {
             Notes sheet = new Notes(page.getContext(), type, notes);
-            sheet.open(page, true);
+            sheet.open(page, 0f);
             sSheet = sheet;
         } catch (Throwable t) {
             // Instagram could not draw them here: nothing opens

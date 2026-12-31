@@ -14,8 +14,8 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 
 /**
- * A button in the lower right corner of the Messages page: the quiet chats
- * ({@link QuietChatsButton}) and, over it, everyone's notes ({@link NotesButton}). Only an icon:
+ * A button in a lower corner of the Messages page: everyone's notes on the left
+ * ({@link NotesButton}), the quiet chats on the right ({@link QuietChatsButton}). Only an icon:
  * no disc and no edge, so the page shows through.
  */
 final class CornerButton extends ImageView {
@@ -61,10 +61,10 @@ final class CornerButton extends ImageView {
         if (getParent() instanceof ViewGroup) ((ViewGroup) getParent()).removeView(this);
     }
 
-    /** Where the lowest button ends: above the tab bar, and above Instants while those show. */
+    /** Where a button on the right ends: above the tab bar, and above Instants while those show. */
     static int lowest(ViewGroup page, int floor) {
         Context context = page.getContext();
-        int bottom = floor - Settings.dp(context, GAP_DP);
+        int bottom = lowestLeft(page, floor);
         int id = Hiders.resolveId(context, "direct_quick_snap_consumption_preview");
         View instants = id == 0 ? null : page.findViewById(id);
         if (instants != null && instants.isShown() && instants.getHeight() > 0) {
@@ -73,15 +73,20 @@ final class CornerButton extends ImageView {
         return bottom;
     }
 
-    /** Keep a button in the corner, ending here. Returns where one over it ends. */
-    static int place(CornerButton button, ViewGroup page, int bottom) {
-        if (button == null || button.getParent() != page) return bottom;
+    /** And one on the left, where Instagram has nothing. */
+    static int lowestLeft(ViewGroup page, int floor) {
+        return floor - Settings.dp(page.getContext(), GAP_DP);
+    }
+
+    /** Keep a button in its corner, ending here. Returns where it starts, or no place at all without one. */
+    static int place(CornerButton button, ViewGroup page, boolean onLeft, int bottom) {
+        if (button == null || button.getParent() != page) return Integer.MAX_VALUE;
         Context context = page.getContext();
-        int size = Settings.dp(context, SIZE_DP);
-        int left = page.getWidth() - size - Settings.dp(context, EDGE_DP), top = bottom - size;
+        int size = Settings.dp(context, SIZE_DP), edge = Settings.dp(context, EDGE_DP);
+        int left = onLeft ? edge : page.getWidth() - size - edge, top = bottom - size;
         if (button.getTranslationX() != left) button.setTranslationX(left);
         if (button.getTranslationY() != top) button.setTranslationY(top);
-        return top - Settings.dp(context, GAP_DP);
+        return top;
     }
 
     /** A chat bubble trailing two dots, or a sheet of paper with a folded corner. */
@@ -103,8 +108,9 @@ final class CornerButton extends ImageView {
             line.setStrokeWidth(2f);
             line.setStrokeCap(Paint.Cap.ROUND);
             line.setStrokeJoin(Paint.Join.ROUND);
-            line.setColor(Settings.PRIMARY);
-            dot.setColor(Settings.PRIMARY);
+            int color = Tint.of(chats ? Tone.CHATS : Tone.NOTES, Shade.CYAN);
+            line.setColor(color);
+            dot.setColor(color);
             around.addCircle(DOT_X, DOT_Y, DOT + 2.2f, Path.Direction.CW);
             if (chats) {
                 path.addRoundRect(2f, 2.5f, 22f, 16.5f, 6.5f, 6.5f, Path.Direction.CW);

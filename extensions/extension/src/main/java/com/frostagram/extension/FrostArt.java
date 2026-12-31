@@ -117,9 +117,23 @@ final class FrostArt {
     private static Paint frost() {
         if (sFrost == null) {
             sFrost = new Paint();
-            sFrost.setColorFilter(new ColorMatrixColorFilter(new ColorMatrix(FROST)));
+            sFrost.setColorFilter(new ColorMatrixColorFilter(new ColorMatrix(themed(FROST, Tint.started()))));
         }
         return sFrost;
+    }
+
+    /**
+     * The same in the theme's colour. Of a shade of cyan red is the least of its three parts and blue
+     * the most, and {@link Shade} mixes each part of its colour from those two.
+     */
+    static float[] themed(float[] matrix, int accent) {
+        if (accent == Shade.CYAN) return matrix;
+        float[] out = matrix.clone();
+        for (int row = 0; row < 3; row++) {
+            float part = (accent >> 16 - 8 * row & 255) / 255f;
+            for (int i = 0; i < 5; i++) out[row * 5 + i] = part * matrix[10 + i] + (1f - part) * matrix[i];
+        }
+        return out;
     }
 
     /** Whether a picture has the brand's gradient and no other colour, or null while it is empty. */

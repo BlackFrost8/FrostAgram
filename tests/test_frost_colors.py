@@ -11,6 +11,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "extensions/extension/src/main/java/com/frostagram/extension/FrostColors.java"
 GLASS = SOURCE.with_name("Glass.java")
+SHADE = SOURCE.with_name("Shade.java")
 PALETTE = ROOT / "patches/src/main/kotlin/com/frostagram/patches/display/FrostPalette.kt"
 
 HARNESS = r'''
@@ -59,6 +60,36 @@ public class Harness {
         for (int color : new int[]{0xFFED4956, 0xFFFF3040, 0xFFFFB020, 0xFF58C322, 0xFF0095F6, 0xFF0C1014, 0xFFF3F5F7, 0xFFA2AAB4, 0, 0xFF000000}) {
             check(Integer.toHexString(color) + " changed to " + Integer.toHexString(FrostColors.screenColor(color)), FrostColors.screenColor(color) == color);
         }
+        // In another colour they come out as the same shades of that one.
+        Tint.started = 0xFFFF8000;
+        check("a ring in orange", FrostColors.ringColor("#7638FA") == 0xFFFF8000);
+        check("a chart in orange", FrostColors.screenColor(0xFFD300C5) == 0xFFFF8000);
+        check("a grey in orange", hue(Glass.grey(0xFF25292E)) < 60);
+        check("close friends stay blue", FrostColors.ringColor("#1CD164") == 0xFF2456E8);
+        for (String color : new String[]{"#DBDFE4", "#32353E", "#0C1014", "#FFFFFF"}) same(color);
+        Tint.started = 0xFF4060FF;
+        check("but not in a blue theme", FrostColors.ringColor("#1CD164") == 0xFF1CD164);
+        Tint.started = Shade.CYAN;
+        // Each element can have a colour of its own, next to the others.
+        Tint.own.put(Tone.RING, 0xFFFF8000);
+        check("only the ring", FrostColors.ringColor("#7638FA") == 0xFFFF8000 && FrostColors.ringColor("#1CD164") == 0xFF2456E8
+                && FrostColors.screenColor(0xFF4A5DF9) == 0xFF0087A6);
+        check("lighter steps stay lighter", (FrostColors.ringColor("#FFD600") & 255) > 40);
+        same("#2B3036");
+        Tint.own.put(Tone.SEEN, 0xFF402010);
+        check("a watched ring", (FrostColors.ringColor("#2B3036") & 0xFFF8F8F8) == 0xFF402010);
+        same("#DBDFE4");
+        Tint.own.put(Tone.BUTTON, 0xFF802020);
+        Tint.own.put(Tone.LINK, 0xFFFFCB45);
+        check("a button", FrostColors.screenColor(0xFF4A5DF9) == 0xFF802020);
+        check("a link", FrostColors.screenColor(0xFF708DFF) == 0xFFFFCB45);
+        Tint.own.put(Tone.SHEET, 0xFF201008);
+        Tint.own.put(Tone.FIELD, 0xFF301008);
+        check("a sheet", Glass.grey(0xFF191C1F) == 0xFF201008);
+        check("a field", Glass.grey(0xFF25292E) == 0xFF301008);
+        Tint.own.put(Tone.FIELD, 0xFF303030);
+        check("only once", Glass.grey(Glass.grey(0xFF25292E)) == 0xFF303030);
+        Tint.own.clear();
         try { FrostColors.ringColor("nonsense"); throw new AssertionError("accepted nonsense"); }
         catch (IllegalArgumentException expected) { }
     }
@@ -77,6 +108,17 @@ public class Color {
     }
 }
 '''
+TINT = '''package com.frostagram.extension;
+class Tint {
+    static int started = Shade.CYAN;
+    static java.util.Map<Tone, Integer> own = new java.util.HashMap<>();
+    static int themed(Tone tone, int argb) {
+        return own.containsKey(tone) ? Shade.like(argb, tone.base, own.get(tone)) : tone.follows ? Shade.of(argb, started) : argb;
+    }
+    static boolean isPicked(int argb) { return own.containsValue(argb); }
+    static int own(Tone tone, int argb) { return own.containsKey(tone) ? themed(tone, argb) : argb; }
+}
+'''
 
 
 class FrostColorsTests(unittest.TestCase):
@@ -87,9 +129,14 @@ class FrostColorsTests(unittest.TestCase):
             folder = Path(folder)
             (folder / "Harness.java").write_text(HARNESS, encoding="utf-8")
             (folder / "Color.java").write_text(COLOR, encoding="utf-8")
-            grey = re.search(r"static int grey\(.*?\n    \}", GLASS.read_text(encoding="utf-8"), re.S).group(0)
+            glass = GLASS.read_text(encoding="utf-8")
+            grey = re.search(r"private static final int SHEETS = [^;]+;", glass).group(0) \
+                + re.search(r"static int grey\(.*?\n    \}", glass, re.S).group(0)
+            (folder / "Tone.java").write_text(SOURCE.with_name("Tone.java").read_text(encoding="utf-8"), encoding="utf-8")
             (folder / "Glass.java").write_text(
                 "package com.frostagram.extension; import android.graphics.Color; class Glass { " + grey + " }", encoding="utf-8")
+            (folder / "Shade.java").write_text(SHADE.read_text(encoding="utf-8"), encoding="utf-8")
+            (folder / "Tint.java").write_text(TINT, encoding="utf-8")
             (folder / "FrostColors.java").write_text(SOURCE.read_text(encoding="utf-8"), encoding="utf-8")
             subprocess.run([tool("javac"), "-d", str(folder), *map(str, folder.glob("*.java"))], check=True)
             subprocess.run([tool("java"), "-cp", str(folder), "com.frostagram.extension.Harness"], check=True)
@@ -116,6 +163,18 @@ class FrostColorsTests(unittest.TestCase):
         for text in (one, other):
             self.assertEqual(re.findall(r"0\.68|1\.02|1\.08", text), ["0.68", "1.02", "1.08"])
             self.assertEqual(sorted(re.findall(r"0x(?:19|48|12)", text)), ["0x12", "0x19", "0x48"])
+
+    def test_same_elements_in_the_patches(self):
+        """The patches put the number of an element into Instagram's code, and its name next to its colours."""
+        java = SOURCE.with_name("Tone.java").read_text(encoding="utf-8")
+        kotlin = PALETTE.with_name("FrostTone.kt").read_text(encoding="utf-8")
+        instagram = re.findall(r"^    ([A-Z_]+)\(Place\.(\w+)", java, re.M)
+        first = [name for name, place in instagram if place == "INSTAGRAM"]
+        listed = re.search(r"enum class FrostTone \{(.*?);", kotlin, re.S).group(1)
+        self.assertEqual([name.strip() for name in listed.split(",")], first)
+        self.assertEqual([name for name, _ in instagram][:len(first)], first)
+        sheets = re.search(r"SHEETS = (0x\w+);", GLASS.read_text(encoding="utf-8")).group(1)
+        self.assertIn(f"<= {sheets}) SHEET else FIELD", kotlin)
 
 
 if __name__ == "__main__":

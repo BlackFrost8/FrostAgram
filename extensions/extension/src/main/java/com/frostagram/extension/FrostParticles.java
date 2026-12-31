@@ -3,12 +3,13 @@ package com.frostagram.extension;
 import java.util.Random;
 
 /**
- * Glowing cyan dust that rises slowly: the movement behind {@link Frost}, in
+ * Glowing dust that rises slowly: the movement behind {@link Frost}, in
  * density-independent pixels. Each particle sways, flickers, and returns from the bottom
  * once it left the area. It always rises, whatever the phone says about animations.
  */
 final class FrostParticles {
 
+    /** The accent, on its way through {@link Tint}. */
     static final int COLOR = 0xFF00FFFF;
     /** Most particles at once, and one per this many square pixels. */
     static final int MAX = 90;

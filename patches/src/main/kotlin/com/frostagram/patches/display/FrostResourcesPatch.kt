@@ -3,6 +3,7 @@ package com.frostagram.patches.display
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.resourcePatch
 import java.io.File
+import java.util.concurrent.ConcurrentSkipListMap
 import java.util.concurrent.atomic.AtomicInteger
 
 /** Bundled in the patch jar; drawn from design/frostagram-icon.svg. */
@@ -23,7 +24,7 @@ private val GRADIENT_COLOR = Regex("(camera|clips|slider|igds_messenger)_gradien
 
 /** Theme values that are blue and become cyan: links, switches, buttons, dots. */
 private val ACCENT_ITEM = Regex(
-    "igds_color_link(_on_white)?|igds_color_controls|colorAccent|igds_color_new_badge|" +
+    "igds_color_link(_on_white)?|igds_color_controls|colorAccent|" +
         "igds_color_text_and_icon_(link|borderless_button)(_strong|_stronger|_strongest|_weak|_weaker)?|" +
         "igds_color_prism_indigo_accent|igds_color_action_cell_emphasized_text|" +
         "igds_carousel_dot_active|igds_color_dots_badge_and_carousel_dot|" +
@@ -57,6 +58,66 @@ private val ACCENT_FILE = Regex(
         "igds_prism(_v2)?_borderless_button_link_indigo(_dark)?|" +
         "igds_prism(_v2)?_indigo_primary_borderless_button_label(_dark)?",
 )
+
+/** Theme values for buttons, and for links. What else is an accent is for controls. */
+private val BUTTON_ITEM = Regex("igds_color(_background)?_primary_button.*")
+private val LINK_ITEM = Regex(
+    "igds_color_link.*|igds_color_text_and_icon_.*|igds_color_action_cell_emphasized_text|igds_color(_prism)?_pill_active_text_pressed",
+)
+private val PHOTO_ITEM = Regex("igds_carousel_dot_active|igds_color_dots_badge_and_carousel_dot")
+
+/** Theme values of the dark theme that keep their look until their element gets a colour of its own. */
+private val DARK_ITEMS = mapOf(
+    FrostTone.SEEN to Regex("igds_gradient_spinner_seen"),
+    FrostTone.ONLINE to Regex("igds_color_active_badge(_step_\\d)?"),
+    FrostTone.TEXT to Regex("igds_color_(primary_text|text_and_icon_primary)"),
+    FrostTone.SECOND to Regex("igds_color_(secondary_text|text_and_icon_secondary)"),
+    FrostTone.ICON to Regex("igds_color_primary_icon"),
+    FrostTone.SECOND_ICON to Regex("igds_color_secondary_icon"),
+    FrostTone.LINE to Regex(
+        "igds_color_(separator|elevated_separator|divider|stroke|border_secondary(_legacy|_background)?|prism_chip_background_stroke)",
+    ),
+    FrostTone.SHEET to Regex("igds_color_(elevated_background|prism_card_background)"),
+    FrostTone.FIELD to Regex(
+        "igds_color_(secondary_background(_strong)?|highlight_background|elevated_highlight_background|pill_background|" +
+            "prism_chip_background_selected|form_field_background_\\w+_color|background_secondary_button(_strong|_stronger|_weak)?|" +
+            "secondary_button_(background_strong|panavision|elevated_panavision|hovered_panavision))",
+    ),
+    FrostTone.RED to Regex("igds_color_error_or_destructive"),
+)
+
+/** Some have the text's colour, by a reference: what that is on black. */
+private const val TEXT = 0xFFF8F9F9.toInt()
+private const val SECOND = 0xFFA2A9B4.toInt()
+private val REFERENCES = mapOf("?attr/igds_color_primary_text" to TEXT, "?attr/igds_color_secondary_text" to SECOND)
+
+/** The same as colours, which have another value at night. */
+private val NIGHT_COLORS = mapOf(
+    "igds_primary_text" to FrostTone.TEXT,
+    "igds_secondary_text" to FrostTone.SECOND,
+    "igds_separator" to FrostTone.LINE,
+    "igds_stroke" to FrostTone.LINE,
+    "igds_elevated_separator" to FrostTone.LINE,
+    "igds_elevated_background" to FrostTone.SHEET,
+    "igds_elevated_highlight_background" to FrostTone.FIELD,
+    "igds_secondary_background" to FrostTone.FIELD,
+    "igds_link" to FrostTone.LINK,
+)
+
+/** Colours that have no other value at night so far. */
+private val NIGHT_ICONS = mapOf(
+    "igds_primary_icon" to (FrostTone.ICON to TEXT), "igds_secondary_icon" to (FrostTone.SECOND_ICON to SECOND),
+)
+
+/**
+ * The names of all colours that follow the theme, by the element they are for. The theme patch
+ * passes them on to the app.
+ */
+internal val themedColors = sortedMapOf<String, MutableSet<String>>()
+
+private fun MutableMap<String, MutableSet<String>>.add(tone: FrostTone?, name: String) {
+    getOrPut(tone?.key ?: FrostTone.THEME) { sortedSetOf() } += name
+}
 
 private fun hex(argb: Int) = "#%08x".format(argb)
 
@@ -111,17 +172,36 @@ internal val frostResourcesPatch = resourcePatch {
 
         // --- Colours ---------------------------------------------------------------------------
 
+        // A name with other values elsewhere, such as at night, is not told apart by the theme.
+        val varied = folders.filter { kind(it) == "values" && it.name != "values" }
+            .map { it.resolve("colors.xml") }.filter { it.exists() }
+            .flatMap { file -> COLOR.findAll(file.readText()).map { it.groupValues[2] } }.toSet()
+        themedColors.clear()
+
         var greys = 0
         val colors = get("res/values/colors.xml").rewrite(COLOR) { match ->
             val (open, name, value, close) = match.destructured
+            var tone: FrostTone? = null
             when {
-                name in ACCENT_COLORS -> resolve(value)?.let { FrostPalette.accent(it) }
+                name in ACCENT_COLORS -> resolve(value)?.let { FrostPalette.accent(it) }.also {
+                    tone = when (name) {
+                        "badge_color" -> FrostTone.TICK
+                        "gallerykit_selection_circle_selected" -> FrostTone.CONTROL
+                        else -> FrostTone.LINK
+                    }
+                }
                 GRADIENT_COLOR.matches(name) -> resolve(value)?.let { FrostPalette.brand(it, underText = true) }
                 // By its own value only: a colour that names another one follows that.
                 value.trim().startsWith("#") && !POSTED.containsMatchIn(name) ->
-                    resolve(value)?.let(FrostPalette::grey)?.also { greys++ }
+                    resolve(value)?.let { grey ->
+                        tone = FrostTone.ofGrey(grey)
+                        FrostPalette.grey(grey)
+                    }?.also { greys++ }
                 else -> null
-            }?.let { open + hex(it) + close }
+            }?.let {
+                if (name !in varied) themedColors.add(tone, name)
+                open + hex(it) + close
+            }
         }
         // Most buttons and fields borrow their grey from the camera's settings.
         if (greys < 15) throw PatchException("Instagram's greys were renamed ($greys found)")
@@ -130,12 +210,37 @@ internal val frostResourcesPatch = resourcePatch {
         // --- Theme values -----------------------------------------------------------------------
 
         // Instagram asks a theme for the name of its colour and then looks that up, which
-        // crashes on a value without one. So each new colour is added under a name.
-        val added = sortedMapOf<String, String>()
-        fun named(argb: Int): String {
-            val name = "frostagram_%08x".format(argb)
-            added[name] = hex(argb)
+        // crashes on a value without one. So each new colour is added under a name, and the
+        // theme finds it by that.
+        val added = ConcurrentSkipListMap<String, Pair<FrostTone?, String>>()
+        fun named(argb: Int, tone: FrostTone?): String {
+            val name = "frostagram_${tone?.key ?: FrostTone.THEME}_%08x".format(argb)
+            added[name] = tone to hex(argb)
             return "@color/$name"
+        }
+
+        // Without the theme: what ends up in a story is the same for everyone who sees it.
+        val kept = sortedMapOf<String, String>()
+        fun keptAs(argb: Int): String {
+            val name = "frostagram_own_%08x".format(argb)
+            kept[name] = hex(argb)
+            return "@color/$name"
+        }
+
+        val elements = mutableMapOf<FrostTone, Int>()
+        for (file in folders.filter { kind(it) == "values" && "night" in it.name.split('-') }.map { it.resolve("colors.xml") }
+            .filter { it.exists() }) {
+            file.rewrite(COLOR) { match ->
+                val (open, name, value, close) = match.destructured
+                val tone = NIGHT_COLORS[name] ?: return@rewrite null
+                resolve(value)?.let { open + named(FrostPalette.grey(it) ?: it, tone) + close }?.also {
+                    elements.merge(tone, 1, Int::plus)
+                }
+            }
+            val text = file.readText()
+            val icons = NIGHT_ICONS.filterKeys { "\"$it\"" !in text && it in palette }.entries
+                .joinToString("") { (name, icon) -> "    <color name=\"$name\">${named(icon.second, icon.first)}</color>\n" }
+            file.writeText(text.replace("</resources>", "$icons</resources>"))
         }
 
         var gradient = 0
@@ -147,38 +252,49 @@ internal val frostResourcesPatch = resourcePatch {
                 STYLE.find(line)?.let { style = it.groupValues[1] }
                 val match = STYLE_ITEM.find(line) ?: return@map line
                 val (open, name, value, close) = match.destructured
+                var tone: FrostTone? = when {
+                    "close_friends" in name -> FrostTone.FRIENDS
+                    name.endsWith("_badge") && !DOT_ITEM.matches(name) -> FrostTone.BADGE
+                    DOT_ITEM.matches(name) -> FrostTone.UNREAD
+                    GRADIENT_ITEM.matches(name) -> FrostTone.RING
+                    BUTTON_ITEM.matches(name) -> FrostTone.BUTTON
+                    LINK_ITEM.matches(name) -> FrostTone.LINK
+                    PHOTO_ITEM.matches(name) -> FrostTone.DOTS
+                    ACCENT_ITEM.matches(name) -> FrostTone.CONTROL
+                    else -> null
+                }
+                // These borrow a blue that was replaced above: keep Instagram's own.
+                if (CREATION_ITEM.matches(name)) {
+                    if (value.trim().removePrefix("@color/") !in ACCENT_COLORS) return@map line
+                    return@map resolve(value)?.let { line.replaceRange(match.range, open + keptAs(it) + close) } ?: line
+                }
                 val color = when {
                     name == "igds_color_close_friends_gradient_start" ->
                         FrostPalette.CLOSE_FRIENDS_START.also { friends++ }
                     name == "igds_color_close_friends_gradient_end" -> FrostPalette.CLOSE_FRIENDS_END.also { friends++ }
-                    name == "igds_color_icon_badge" -> FrostPalette.DEEP
-                    // These borrow a blue that was replaced above: keep Instagram's own.
-                    CREATION_ITEM.matches(name) ->
-                        if (value.trim().removePrefix("@color/") in ACCENT_COLORS) resolve(value) else null
+                    // White text and icons on it, a number or "New".
+                    name == "igds_color_icon_badge" || name == "igds_color_new_badge" -> FrostPalette.DEEP
                     GRADIENT_ITEM.matches(name) -> resolve(value)?.let { FrostPalette.brand(it) }?.also { gradient++ }
                     DOT_ITEM.matches(name) && !style.endsWith("Light") -> FrostPalette.BRIGHT
                     ACCENT_ITEM.matches(name) || DOT_ITEM.matches(name) ->
                         resolve(value)?.let {
                             FrostPalette.accent(it, matched = "Light" in style || "primary_button" in name)
                         }?.also { accents++ }
+                    "Dark" in style -> DARK_ITEMS.entries.firstOrNull { it.value.matches(name) }?.key?.let { dark ->
+                        tone = dark
+                        (REFERENCES[value.trim()] ?: resolve(value)?.let { FrostPalette.grey(it) ?: it })?.also { elements.merge(dark, 1, Int::plus) }
+                    }
                     else -> null
                 } ?: return@map line
-                line.replaceRange(match.range, open + named(color) + close)
+                line.replaceRange(match.range, open + named(color, tone) + close)
             }
             file.writeText(lines.joinToString("\n"))
         }
-        get("res/values/colors.xml").apply {
-            val text = readText()
-            val end = text.lastIndexOf("</resources>")
-            if (end < 0) throw PatchException("Instagram's palette has no end")
-            writeText(
-                text.substring(0, end) +
-                    added.entries.joinToString("") { (name, value) -> "  <color name=\"$name\">$value</color>\n" } +
-                    text.substring(end),
-            )
-        }
         if (gradient < 12 || accents < 8 || friends < 4) {
             throw PatchException("Theme values were renamed ($gradient gradient, $accents accent, $friends close friends)")
+        }
+        (DARK_ITEMS.keys - elements.keys).let {
+            if (it.isNotEmpty()) throw PatchException("The dark theme has no values for $it")
         }
 
         // --- Drawings and colours in files of their own ------------------------------------------
@@ -193,7 +309,8 @@ internal val frostResourcesPatch = resourcePatch {
                     val matched = !name.endsWith("_dark") || "background" in name
                     file.rewrite(XML_COLOR) { match ->
                         val (open, value, close) = match.destructured
-                        resolve(value)?.let { FrostPalette.accent(it, matched) }?.let { open + hex(it) + close }
+                        resolve(value)?.let { FrostPalette.accent(it, matched) }
+                            ?.let { open + named(it, if ("background" in name) FrostTone.BUTTON else FrostTone.LINK) + close }
                     }
                     return@files
                 }
@@ -201,7 +318,8 @@ internal val frostResourcesPatch = resourcePatch {
                     file.rewrite(XML_COLOR) { match ->
                         val (open, value, close) = match.destructured
                         resolve(value)?.takeIf(FrostPalette::isGreen)?.let {
-                            open + hex((it and 0xFF000000.toInt()) or (FrostPalette.CLOSE_FRIENDS_START and 0xFFFFFF)) + close
+                            val blue = (it and 0xFF000000.toInt()) or (FrostPalette.CLOSE_FRIENDS_START and 0xFFFFFF)
+                            open + named(blue, FrostTone.FRIENDS) + close
                         }
                     }
                     return@files
@@ -220,12 +338,25 @@ internal val frostResourcesPatch = resourcePatch {
                 if (!isLaunch && !isBrand) return@files
                 val changed = file.rewrite(XML_COLOR) { match ->
                     val (open, value, close) = match.destructured
-                    resolve(value)?.let { FrostPalette.brand(it) }?.let { open + hex(it) + close }
+                    resolve(value)?.let { FrostPalette.brand(it) }?.let { open + named(it, null) + close }
                 }
                 if (changed > 0) drawings.incrementAndGet()
             }
         }
         if (drawings.get() == 0) throw PatchException("Instagram has no gradient drawings")
+
+        get("res/values/colors.xml").apply {
+            val text = readText()
+            val end = text.lastIndexOf("</resources>")
+            if (end < 0) throw PatchException("Instagram's palette has no end")
+            writeText(
+                text.substring(0, end) +
+                    (added.mapValues { it.value.second } + kept).entries
+                        .joinToString("") { (name, value) -> "  <color name=\"$name\">$value</color>\n" } +
+                    text.substring(end),
+            )
+        }
+        added.forEach { (name, color) -> themedColors.add(color.first, name) }
 
         // "from Meta" below it, in one colour as Instagram already has it.
         for (folder in folders.filter { kind(it) == "values" }) {

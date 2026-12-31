@@ -73,6 +73,52 @@ final class CellarWall {
         }
     }
 
+    /**
+     * An alcove as wide and as high as this: the dark of it, the light around a point in its middle,
+     * and uneven stones around it, as bright as they are near the light.
+     *
+     * @param glow how far down that point is, @param lamp its colour, @param bright 0 for a lamp that is off
+     */
+    static void vault(Canvas canvas, float width, float bottom, float thick, float glow, float reach, int lamp, float bright, int seed) {
+        float middle = width / 2f, high = (middle - thick) * 0.86f;
+        Arch arch = new Arch(thick, width - thick, bottom, thick + high, high);
+        Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        Path path = new Path();
+        canvas.save();
+        arch.trace(path);
+        canvas.clipPath(path);
+        fill.setShader(new LinearGradient(0f, 0f, 0f, bottom, CellarArt.color(0, 0.5f), CellarArt.color(0, 0.22f), Shader.TileMode.CLAMP));
+        canvas.drawRect(0f, 0f, width, bottom, fill);
+        fill.setShader(new RadialGradient(middle, glow, reach, new int[]{CellarArt.color(lamp, 0.27f * bright),
+                CellarArt.color(lamp, 0.11f * bright), CellarArt.color(lamp, 0f)}, new float[]{0f, 0.35f, 1f}, Shader.TileMode.CLAMP));
+        canvas.drawRect(0f, 0f, width, bottom, fill);
+        canvas.restore();
+
+        Chance chance = new Chance(seed);
+        float end = arch.length();
+        for (float at = 0f; at < end; ) {
+            float next = Math.min(at + 9f + chance.next() * 9f, end);
+            // No sliver at the foot.
+            if (end - next < 5f) next = end;
+            float a = at + 0.6f, b = next - 0.6f, span = b - a, near = chance.next() * 0.9f, far = thick - 1f - chance.next() * 1.8f;
+            float[] stone = {a, near, a + span * 0.15f, near - 0.2f, a + span * 0.5f + chance.shake(), chance.shake() * 0.4f,
+                    a + span * 0.85f, near - 0.2f, b, near, b, far / 2f, b + chance.shake() * 0.4f, far, a + span * 0.85f, far + 0.2f,
+                    a + span * 0.5f + chance.shake(), far + 0.5f, a + span * 0.15f, far + 0.2f, a + chance.shake() * 0.4f, far, a, far / 2f};
+            for (int i = 0; i < stone.length; i += 2) arch.along(stone, i, stone[i], stone[i + 1]);
+            float[] ends = new float[4];
+            arch.along(ends, 0, (a + b) / 2f, 0f);
+            arch.along(ends, 2, (a + b) / 2f, thick);
+            float light = (float) Math.exp(-Math.hypot(ends[0] - middle, ends[1] - glow) / (reach * 0.8f)) * (0.1f + 1.2f * bright);
+            float own = 0.6f + chance.next() * 0.55f;
+            fill.setShader(new LinearGradient(ends[0], ends[1], ends[2], ends[3],
+                    CellarArt.color(CellarArt.lit(CellarArt.STONE, light, lamp), own * (0.12f + 0.38f * light)),
+                    CellarArt.color(CellarArt.STONE, own * 0.07f), Shader.TileMode.CLAMP));
+            Arch.blob(path, stone);
+            canvas.drawPath(path, fill);
+            at = next;
+        }
+    }
+
     // --- An alcove -----------------------------------------------------------------------
 
     static final class Alcove extends LinearLayout {
@@ -100,7 +146,7 @@ final class CellarWall {
             setWillNotDraw(false);
 
             ImageView glyph = new ImageView(context);
-            Drawable drawing = Settings.igIcon(context, lit ? Settings.PRIMARY : Settings.UNLIT,
+            Drawable drawing = Settings.igIcon(context, lit ? Settings.LAMP : Settings.UNLIT,
                     "instagram_" + icon + "_pano_outline_24", "instagram_" + icon + "_outline_24");
             glyph.setImageDrawable(drawing);
             addView(glyph, new LayoutParams(Settings.dp(context, ICON_DP), Settings.dp(context, ICON_DP)));
@@ -146,48 +192,8 @@ final class CellarWall {
         }
 
         private void paint(Canvas canvas) {
-            float width = getWidth() / density, bottom = getHeight() / density, middle = width / 2f;
-            float half = middle - STONE, high = half * 0.86f, glow = ICON_TOP_DP + ICON_DP / 2f;
-            Arch arch = new Arch(STONE, width - STONE, bottom, STONE + high, high);
-            Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
-            Path path = new Path();
-            int cyan = Settings.PRIMARY & 0xFFFFFF;
-
-            // The dark of it, and the light around its icon.
-            canvas.save();
-            arch.trace(path);
-            canvas.clipPath(path);
-            fill.setShader(new LinearGradient(0f, 0f, 0f, bottom, CellarArt.color(0, 0.5f), CellarArt.color(0, 0.22f), Shader.TileMode.CLAMP));
-            canvas.drawRect(0f, 0f, width, bottom, fill);
-            float bright = lit ? 1f : 0.16f;
-            fill.setShader(new RadialGradient(middle, glow, REACH, new int[]{CellarArt.color(cyan, 0.27f * bright),
-                    CellarArt.color(cyan, 0.11f * bright), CellarArt.color(cyan, 0f)}, new float[]{0f, 0.35f, 1f}, Shader.TileMode.CLAMP));
-            canvas.drawRect(0f, 0f, width, bottom, fill);
-            canvas.restore();
-
-            // Uneven stones around it, as bright as they are near the light.
-            Chance chance = new Chance(seed);
-            float end = arch.length();
-            for (float at = 0f; at < end; ) {
-                float next = Math.min(at + 9f + chance.next() * 9f, end);
-                // No sliver at the foot.
-                if (end - next < 5f) next = end;
-                float a = at + 0.6f, b = next - 0.6f, span = b - a, near = chance.next() * 0.9f, far = STONE - 1f - chance.next() * 1.8f;
-                float[] stone = {a, near, a + span * 0.15f, near - 0.2f, a + span * 0.5f + chance.shake(), chance.shake() * 0.4f,
-                        a + span * 0.85f, near - 0.2f, b, near, b, far / 2f, b + chance.shake() * 0.4f, far, a + span * 0.85f, far + 0.2f,
-                        a + span * 0.5f + chance.shake(), far + 0.5f, a + span * 0.15f, far + 0.2f, a + chance.shake() * 0.4f, far, a, far / 2f};
-                for (int i = 0; i < stone.length; i += 2) arch.along(stone, i, stone[i], stone[i + 1]);
-                float[] ends = new float[4];
-                arch.along(ends, 0, (a + b) / 2f, 0f);
-                arch.along(ends, 2, (a + b) / 2f, STONE);
-                float light = (float) Math.exp(-Math.hypot(ends[0] - middle, ends[1] - glow) / 50f) * (lit ? 1.3f : 0.3f);
-                float own = 0.6f + chance.next() * 0.55f;
-                fill.setShader(new LinearGradient(ends[0], ends[1], ends[2], ends[3],
-                        CellarArt.color(CellarArt.lit(light), own * (0.12f + 0.38f * light)), CellarArt.color(CellarArt.ICE, own * 0.07f), Shader.TileMode.CLAMP));
-                Arch.blob(path, stone);
-                canvas.drawPath(path, fill);
-                at = next;
-            }
+            CellarWall.vault(canvas, getWidth() / density, getHeight() / density, STONE, ICON_TOP_DP + ICON_DP / 2f, REACH,
+                    Settings.LAMP & 0xFFFFFF, lit ? 1f : 0.16f, seed);
         }
     }
 
@@ -239,11 +245,11 @@ final class CellarWall {
                 else path.lineTo(x, y);
             }
             path.close();
-            fill.setShader(new LinearGradient(0f, 0.5f, 0f, THICK, new int[]{CellarArt.color(CellarArt.lit(0.5f), 0.4f),
-                    CellarArt.color(CellarArt.ICE, 0.18f), CellarArt.color(CellarArt.ICE, 0.07f)}, new float[]{0f, 0.3f, 1f}, Shader.TileMode.CLAMP));
+            fill.setShader(new LinearGradient(0f, 0.5f, 0f, THICK, new int[]{CellarArt.color(CellarArt.lit(CellarArt.WOOD, 0.5f), 0.4f),
+                    CellarArt.color(CellarArt.WOOD, 0.18f), CellarArt.color(CellarArt.WOOD, 0.07f)}, new float[]{0f, 0.3f, 1f}, Shader.TileMode.CLAMP));
             canvas.drawPath(path, fill);
             fill.setShader(null);
-            fill.setColor(CellarArt.color(CellarArt.ICE, 0.24f));
+            fill.setColor(CellarArt.color(CellarArt.ICICLE, 0.24f));
             for (float x = 6f; x < width - 6f; x += 4f + chance.next() * 13f) {
                 float wide = 0.8f + chance.next(), tall = 2f + chance.next() * chance.next() * 8f, from = THICK - 0.4f;
                 path.rewind();

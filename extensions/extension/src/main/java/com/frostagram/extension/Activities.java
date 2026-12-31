@@ -52,6 +52,8 @@ final class Activities {
             registered = true;
         }
         app.registerActivityLifecycleCallbacks(new Application.ActivityLifecycleCallbacks() {
+            /** Before a screen sets itself up, for those that Instagram did not write. */
+            @Override public void onActivityPreCreated(Activity a, Bundle state) { Tint.load(a); }
             @Override public void onActivityCreated(Activity a, Bundle state) { remember(a); }
             @Override public void onActivityStarted(Activity a) {
                 remember(a);
@@ -64,6 +66,7 @@ final class Activities {
                 QuietChats.follow();
             }
             @Override public void onActivityPaused(Activity a) {
+                Tint.onLeft(a);
                 if (resumed.get() == a) UsageClock.onPaused();
             }
             @Override public void onActivityStopped(Activity a) {}

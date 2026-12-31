@@ -63,6 +63,36 @@ FrostAgram is unofficial and modifies the Instagram Android app. This may violat
 
 Because focus is on. While everyone is quiet, by hand or by the hours you set, Instagram's notifications arrive without a sound. Calls still ring. *Settings → Focus → Silent notifications* turns that off.
 
+## Can I have another colour than cyan?
+
+Yes. Tap *Theme* at the top of the settings and pick one, move the sliders, or tap the code to type your own. *Done* then restarts Instagram, so that its own buttons, links and story rings follow. A colour too dark to be read on black is made a little brighter. The app icon stays cyan. The button needs Android 11.
+
+*Advanced*, at the top of that page, gives single things a colour of their own, such as the lantern, Instagram's links or the lines between rows. Whatever you leave alone follows the theme. One of the twelve colours at the top of *Theme* brings everything back to it; the sliders do not.
+
+If it all looks too dark or grey to you, turn on *Vibrancy* on the same page.
+
+## Can I put my own pictures in the cellar?
+
+Yes. *Settings → Messages → Stickers* takes up to twelve pictures, with *Add from gallery* or *Add from files*. Each keeps its texture, in the colour of the theme and the light of the cellar. Pictures with a see-through background work best; a plain one is taken out, and a photo gets round corners. Then drag it where you want it, or crop it. *Soft edge* is a brush that makes it blend in, and *Backward* puts it behind a jar or barrel. To have it stick out of a barrel, drag it down into that.
+
+## Can I arrange the cellar myself?
+
+Yes, with *Settings → Messages → Jars and barrels*. From your first change on, the number of jars no longer follows your quiet chats. *Reset* on the same page brings that back. *Lantern* takes the light away, and once the last jar and barrel is gone, so are the shelves.
+
+If a picture is in neither, it is in a private folder of another app. Save or share it from that app to the gallery first.
+
+## Does the other person see that I read their message?
+
+Not with *Settings → Privacy → Hide read receipts* on. For you the chat still counts as read, and a quiet one leaves the list again. Chats you read before turning it on were already reported. On another device or on instagram.com the chat stays unread, because Instagram's servers never hear of it.
+
+## Can I turn the cellar off?
+
+Yes. *Settings → Messages → Cellar scene* removes the drawing. Cold Cellar itself, with Messages as the main page, stays on. Without Cold Cellar there is no cellar either. Your stickers show in both cases, if your chats leave room for them.
+
+## Where is the switch for Reels?
+
+Reels go with the Home feed. If Home shows, so do Reels, and if Home is hidden, as in Cold Cellar, so are Reels. A reel someone sends you still opens.
+
 ## How does the timer work?
 
 Open **FrostAgram settings → Timer**. It is off by default. Turn it on, choose which hidden things it may unlock, and for how long. That time starts over every day at midnight, or every Monday at midnight.

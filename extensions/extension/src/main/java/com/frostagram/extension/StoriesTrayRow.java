@@ -5,6 +5,7 @@ import android.graphics.Canvas;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Shader;
+import android.view.View;
 import android.widget.FrameLayout;
 
 /**
@@ -53,6 +54,12 @@ public final class StoriesTrayRow {
         private Holder() {}
     }
 
+    static void recolor(View row) {
+        if (!(row instanceof Host)) return;
+        ((Host) row).fadedFor = 0;
+        row.invalidate();
+    }
+
     /** The row's view: a frame the stories tray is placed in, with a thin line under it. */
     static final class Host extends FrameLayout {
         private static final int EDGE_DP = 16;
@@ -70,10 +77,11 @@ public final class StoriesTrayRow {
         protected void dispatchDraw(Canvas canvas) {
             super.dispatchDraw(canvas);
             if (getChildCount() == 0) return;
-            int edge = Settings.dp(getContext(), EDGE_DP), width = getWidth(), clear = LINE & 0xFFFFFF;
+            int edge = Settings.dp(getContext(), EDGE_DP), width = getWidth();
             if (fadedFor != width) {
                 fadedFor = width;
-                line.setShader(new LinearGradient(edge, 0f, width - edge, 0f, new int[]{clear, LINE, LINE, clear},
+                int grey = Tint.of(Tone.TRAY, LINE), clear = grey & 0xFFFFFF;
+                line.setShader(new LinearGradient(edge, 0f, width - edge, 0f, new int[]{clear, grey, grey, clear},
                         new float[]{0f, 0.18f, 0.82f, 1f}, Shader.TileMode.CLAMP));
             }
             float thick = Math.max(1f, getResources().getDisplayMetrics().density * 0.75f);

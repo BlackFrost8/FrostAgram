@@ -77,7 +77,7 @@ final class WeekChart extends View {
                 shape.reset();
                 shape.addRoundRect(middle - half, foot - height, middle + half, foot,
                         new float[]{corner, corner, corner, corner, 0f, 0f, 0f, 0f}, Path.Direction.CW);
-                bar.setColor(today ? Settings.PRIMARY : PAST);
+                bar.setColor(Tint.of(Tone.DAY, today ? Shade.CYAN : PAST));
                 canvas.drawPath(shape, bar);
             }
             ink.setTextSize(sp(15f));

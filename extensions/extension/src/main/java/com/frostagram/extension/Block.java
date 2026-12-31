@@ -81,8 +81,8 @@ public final class Block {
     };
 
     /**
-     * The units among those that are a row of reels. The Reels toggle takes them out as well,
-     * whatever the Suggested one says.
+     * The units among those that are a row of reels. They go with the reels, whatever the
+     * Suggested toggle says.
      */
     private static final String[] REELS_FEED_UNITS = {
             "clips_netego",
@@ -335,7 +335,8 @@ public final class Block {
     }
 
     /**
-     * Whether reels leave the Home feed. Not while that is out of sight, as in Cold Cellar mode:
+     * Whether reels leave the Home feed, for an old permanent lock: otherwise they are there
+     * when the feed is. Not while that is out of sight, as in Cold Cellar mode:
      * Instagram keeps its page alive, and one left short of posts would show, and turn, a loading
      * circle for as long as the app is open.
      */

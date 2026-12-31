@@ -35,7 +35,7 @@ still ring. *Quiet chats* does the same for single people, all the time, without
 something new.
 
 **A Messages page with something of its own.** A cold cellar where hidden chats would leave a black
-page, notes and quiet chats behind two buttons, a note once you are all caught up, and your day in
+page, notes and quiet chats behind two buttons, an eye that shows the hidden stories, and your day in
 Instagram with a goal.
 
 **Nothing to scroll.** The Home feed, Reels, Explore, ads, suggestions and comments can each
@@ -44,8 +44,8 @@ be blocked, with an unlock timer for exceptions and a permanent lock against the
 **Privacy.** Instagram's usage reports are blocked, links you share do not say who shared them, and
 read receipts, the typing indicator and story views can be hidden.
 
-**Black and cyan**, down to Instagram's own buttons and story rings, with frost rising slowly behind
-every page.
+**Black and cyan**, or black and any colour you like, down to Instagram's own buttons and story rings,
+with frost rising slowly behind every page.
 
 Messages, profiles, search, notifications and links from other apps work as before.
 
@@ -62,16 +62,17 @@ the bottom bar.
 
 | Page | What is in it |
 |------|---------------|
-| **Cold Cellar** | Messages as the main page, with the stories on top |
+| **Theme** | The colour of everything, from a few to pick from, two sliders or a code. *Vibrancy* makes all of it stronger. Under *Advanced*, a colour of its own for each of 43 things. Needs Android 11 |
+| **Cold Cellar** | Messages as the main page, with the stories on top. The *i* next to it says what it changes |
 | **Focus** | Quiet everyone now or at set hours, silent notifications |
-| **Hidden** | Home feed, Explore, Reels, Stories, suggestions, ads, comments, Instants, notes, the notifications and Threads buttons; the permanent lock |
+| **Hidden** | Home feed and Reels, Explore, Stories, suggestions, ads, comments, Instants, notes, the notifications and Threads buttons; the permanent lock |
 | **Quiet chats** | Everyone, or single people |
-| **Messages** | Notes button, quiet chats button, day card, hidden stories, cellar; Instagram's own search bar and headings |
+| **Messages** | Notes button, quiet chats button, day card, hidden stories; the cellar scene of Cold Cellar with its jars and barrels; your own stickers, in it or without it; Instagram's own search bar and headings |
 | **Timer** | A daily or weekly time during which hidden things work again |
 | **Bottom bar** | Which icons it has, and the one Instagram opens on |
 | **Feed** | Only people you follow, in the order they posted; no stories of muted people, none you have watched |
 | **Privacy** | Block telemetry, clean links, and the three switches under *Ghost* |
-| **Look** | Rising frost, see-through bars, no HDR, grayscale, popups |
+| **Look** | Rising frost, see-through bars and windows, no HDR, grayscale, popups |
 | **About** | Version, licence and the projects this is built on |
 
 What can change at once does. For the rest, *Done* turns into *Restart Instagram*, which clears its cache as

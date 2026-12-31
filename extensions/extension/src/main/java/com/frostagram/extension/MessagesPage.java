@@ -17,7 +17,7 @@ import java.lang.ref.WeakReference;
 /**
  * What FrostAgram adds to the Messages page, over the {@link Frost} every page has: a small
  * card under the chats when they leave room for one, a cellar for those that are quiet
- * ({@link CellarScene}), a note beside your own story, and the
+ * ({@link CellarScene}), an eye for the hidden stories, and the
  * buttons that hold everyone's notes ({@link NotesButton}) and the quiet chats
  * ({@link QuietChatsButton}).
  *
@@ -36,13 +36,14 @@ final class MessagesPage {
     private static volatile int sChats = -1;
     private static boolean sFrost;
     /** Where the tab bar and the buttons in the corner start, as of the last layout pass. */
-    private static int sFloor, sButtonsTop = Integer.MAX_VALUE;
+    private static int sFloor, sNotesTop = Integer.MAX_VALUE, sQuietTop = Integer.MAX_VALUE;
 
     private static WeakReference<ViewGroup> sRoot = new WeakReference<>(null);
     private static WeakReference<ViewGroup> sPage = new WeakReference<>(null);
     private static WeakReference<ViewGroup> sList = new WeakReference<>(null);
     private static WeakReference<DayCard> sCard = new WeakReference<>(null);
     private static WeakReference<CellarScene> sCellar = new WeakReference<>(null);
+    private static boolean sRecolored;
     /** Instagram's round "+" after the last chat, while it is out of sight. */
     private static WeakReference<View> sMore = new WeakReference<>(null);
     private static WeakReference<View> sStories = new WeakReference<>(null);
@@ -90,6 +91,12 @@ final class MessagesPage {
         updateSoon();
     }
 
+    /** What is on the page has other colours now: it is made again. */
+    static void recolor() {
+        sRecolored = true;
+        updateSoon();
+    }
+
     static void updateSoon() {
         new Handler(Looper.getMainLooper()).post(MessagesPage::update);
     }
@@ -103,11 +110,21 @@ final class MessagesPage {
             if (page == null) return;
             sPage = new WeakReference<>(page);
             sList = new WeakReference<>(list);
+            if (sRecolored) {
+                sRecolored = false;
+                sCard = new WeakReference<>(keep(page, sCard.get(), false));
+                sCellar = new WeakReference<>(keep(page, sCellar.get(), false));
+                NotesButton.remove();
+                QuietChatsButton.remove();
+                ShowStoriesButton.remove();
+                HideStoriesButton.remove();
+                StoriesTrayRow.recolor(Quoicouview.storiesRow());
+            }
             PageSheet.keepOn(page);
             Context context = page.getContext();
 
             // The badge on your own story has a ring in the page's colour around it.
-            sFrost = Frost.isOn() && isDark(context);
+            sFrost = isDark(context);
             int id = Hiders.resolveId(context, "reel_empty_badge");
             View badge = id == 0 ? null : list.findViewById(id);
             if (badge instanceof ImageView) Glass.cutBadge((ImageView) badge, sFrost);
@@ -123,29 +140,30 @@ final class MessagesPage {
             if (card != null) card.update(sChats);
 
             // In what room is left after that.
-            int resting = Config.isCellarEnabled() && isDark(context) ? QuietChats.awayCount() : 0;
-            CellarScene cellar = keep(page, sCellar.get(), resting > 0);
-            if (resting > 0 && cellar == null) {
+            int resting = isDark(context) ? QuietChats.awayCount() : 0;
+            boolean built = Config.isCellarShown();
+            boolean wantsCellar = isDark(context) && (Stickers.any() || built && (resting > 0 || Cellar.isOwn()));
+            CellarScene cellar = keep(page, sCellar.get(), wantsCellar);
+            if (wantsCellar && cellar == null) {
                 cellar = new CellarScene(context);
                 page.addView(cellar, indexOf(page, list) + 1, cellar.placement());
             }
             if (sCellar.get() != cellar) sCellar = new WeakReference<>(cellar);
-            if (cellar != null) cellar.update(resting);
-            hideMore(list, cellar != null && QuietChats.isEveryone() && !sSearching);
+            if (cellar != null) cellar.update(resting, built);
+            hideMore(list, resting > 0 && QuietChats.isEveryone() && !sSearching);
 
             NotesButton.update(page);
             QuietChatsButton.update(page);
             FrameLayout stories = Quoicouview.storiesRow();
             sStories = new WeakReference<>(stories);
             QuietStories.dropMuted();
-            CaughtUpNote.update(stories);
+            ShowStoriesButton.update(stories);
             HideStoriesButton.update(page);
             sFloor = tabBarTop(page);
             Glass.highlight(Hiders.tabBar(page), isDark(context));
-            int gap = Settings.dp(context, CornerButton.GAP_DP), lowest = CornerButton.lowest(page, sFloor);
-            int above = NotesButton.place(page, QuietChatsButton.place(page, lowest));
-            sButtonsTop = above == lowest ? Integer.MAX_VALUE : above + gap;
-            PageSheet.setFloor(page.getHeight() - sFloor + gap);
+            sNotesTop = NotesButton.place(page, CornerButton.lowestLeft(page, sFloor));
+            sQuietTop = QuietChatsButton.place(page, CornerButton.lowest(page, sFloor));
+            PageSheet.setFloor(page.getHeight() - sFloor + Settings.dp(context, CornerButton.GAP_DP));
             place();
         } catch (Throwable ignored) {
             // the page stays as Instagram made it
@@ -179,7 +197,7 @@ final class MessagesPage {
             list.setFadingEdgeLength(Settings.dp(page.getContext(), LIST_FADE_DP));
             list.setVerticalFadingEdgeEnabled(fades);
         }
-        CaughtUpNote.place();
+        ShowStoriesButton.place();
         HideStoriesButton.place(page, list, sStories.get());
 
         DayCard card = sCard.get();
@@ -197,7 +215,7 @@ final class MessagesPage {
             int bottom = top + card.getHeight() + gap;
             if (fits) {
                 // Next to those buttons if it comes that far down, and never under the tab bar.
-                card.makeRoom(bottom > sButtonsTop);
+                card.makeRoom(bottom > sNotesTop, bottom > sQuietTop);
                 cardFits = bottom <= sFloor;
             }
             card.showAt(cardFits, top);

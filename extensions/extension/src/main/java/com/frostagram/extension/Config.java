@@ -14,7 +14,7 @@ import java.util.HashMap;
  */
 public final class Config {
 
-    private static final String PREFS = "feurstagram_prefs";
+    static final String PREFS = "feurstagram_prefs";
 
     /**
      * Set once any setting changes in this process. While true, leaving the
@@ -59,22 +59,25 @@ public final class Config {
     private static volatile boolean sDefaultsSettled;
 
     /**
-     * New installations start with Reels content allowed and the Reels icon hidden
-     * from the bottom bar ({@code block_reels} and {@code nav_show_reels} both default
-     * to false). Installations from before kept {@code block_reels} implicit at
-     * true, so it is written out for them once and their Reels stay blocked. An empty
-     * preference file is a new installation; the marker key keeps this a one-off.
+     * Reels had two switches of their own once, for what they show and for their icon. Now they
+     * go with Home (see {@link #isReelsBlocked}), and what was stored for them is forgotten:
+     * once, as the marker key says. Unless the permanent lock is on, which promised that what
+     * was hidden stays hidden.
      */
     private static synchronized void settleDefaults(SharedPreferences prefs) {
         if (sDefaultsSettled) return;
         sDefaultsSettled = true;
         try {
-            if (prefs.contains(DEFAULTS_KEY)) return;
+            int settled = prefs.getInt(DEFAULTS_KEY, 0);
+            if (settled >= 3) return;
+            // The oldest installations hid reels without having written it down.
+            boolean hidden = prefs.getBoolean("block_reels", settled == 0 && !prefs.getAll().isEmpty())
+                    || !prefs.getBoolean("nav_show_reels", false);
             SharedPreferences.Editor edit = prefs.edit();
-            if (!prefs.getAll().isEmpty() && !prefs.contains("block_reels")) {
-                edit.putBoolean("block_reels", true);
-            }
-            edit.putInt(DEFAULTS_KEY, 2).apply();
+            if (hidden && prefs.getBoolean("hardcore_mode", false)) edit.putBoolean("block_reels", true);
+            else edit.remove("block_reels");
+            edit.remove("nav_show_reels").remove("timer_unlock_block_reels");
+            edit.putInt(DEFAULTS_KEY, 3).apply();
         } catch (Throwable ignored) {
         }
     }
@@ -100,7 +103,6 @@ public final class Config {
         String[][] defaults = {
                 {"block_feed", "true"},
                 {"block_explore", "true"},
-                {"block_reels", "false"},
                 {"block_friends_lane", "true"},
                 {"block_stories", "false"},
                 {"block_instants", "true"},
@@ -250,6 +252,9 @@ public final class Config {
     /** The cellar with the quiet chats' jars where those would be ({@link CellarScene}). */
     public static boolean isCellarEnabled() { return getBlocked("quiet_cellar", true); }
 
+    /** Whether it is on the page: it belongs to Cold Cellar. Without it, stickers are on the page alone. */
+    public static boolean isCellarShown() { return isCellarEnabled() && isQuoicouviewEnabled(); }
+
     /** Instagram's search bar on top of the inbox ({@link InboxHeader}). */
     public static boolean isInboxSearchShown() { return getBlocked("inbox_search", false); }
 
@@ -261,8 +266,8 @@ public final class Config {
 
     static void setDailyGoalMinutes(int minutes) { putLong("daily_goal", minutes); }
 
-    /** The note after the last story on top of Messages ({@link CaughtUpNote}). */
-    public static boolean isCaughtUpEnabled() { return getBlocked("caught_up_note", true); }
+    /** The eye after the last story on top of Messages ({@link ShowStoriesButton}). */
+    public static boolean isStoriesEyeEnabled() { return getBlocked("caught_up_note", true); }
 
     /** Whether Instagram is drawn in grayscale ({@link Grayscale}). Off by default; not a surface. */
     public static boolean isGrayscale() { return getBlocked("grayscale", false); }
@@ -278,7 +283,13 @@ public final class Config {
 
     public static boolean isFeedBlocked()      { return effective("block_feed"); }
     public static boolean isExploreBlocked()   { return effective("block_explore"); }
-    public static boolean isReelsBlocked()     { return effective("block_reels"); }
+    /**
+     * Reels have no switch: they are there, icon and all, when the Home tab and its feed are.
+     * What an old permanent lock hid stays hidden.
+     */
+    public static boolean isReelsBlocked() {
+        return isFeedBlocked() || !isHomeTabShown() || isHardcoreMode() && getBlocked("block_reels", false);
+    }
     /**
      * Whether the "Friends" tab and its avatar facepile are hidden from the Reels
      * viewer's header. On by default: Instagram gates that entry point behind a
@@ -324,14 +335,6 @@ public final class Config {
     public static boolean arePopupsHidden() { return getBlocked("hide_toasts", true); }
 
     /**
-     * Bottom-navigation icon visibility, stored per tab as {@code nav_show_<tab>}
-     * (true = shown). Independent of the content blocks, so hiding the Reels
-     * *icon* is decoupled from blocking Reels *content*. Reels defaults to hidden
-     * to preserve the previous behaviour (blocking reels used to also hide the tab).
-     */
-    public static boolean isReelsTabShown() { return getBlocked("nav_show_reels", false); }
-
-    /**
      * Whether the Home icon is on the bar (issue #127). Long-pressing a tab is the
      * only way into the settings: with Home hidden the gesture moves to the first
      * icon left on the bar, so Home only goes once another icon is there to take
@@ -343,7 +346,7 @@ public final class Config {
         if (Timer.unlocks("block_feed")) return true;
         if (getBlocked("nav_show_home", true)) return true;
         for (String key : NAV_KEYS) {
-            if (!"nav_show_home".equals(key) && getBlocked(key, navDefault(key))) return false;
+            if (!"nav_show_home".equals(key) && getBlocked(key, true)) return false;
         }
         return true;
     }
@@ -380,25 +383,22 @@ public final class Config {
 
     public static void setOnboardingDone() { setBlocked("onboarding_done", true); }
 
-    /** Navigation-bar icons, with the default the getters use (true = shown). */
+    /**
+     * Bottom-navigation icons with a switch, stored per tab as {@code nav_show_<tab>}. All are
+     * shown unless switched off. Independent of the content blocks.
+     */
     private static final String[] NAV_KEYS = {
-            "nav_show_home", "nav_show_search", "nav_show_reels", "nav_show_create",
-            "nav_show_direct", "nav_show_profile",
+            "nav_show_home", "nav_show_search", "nav_show_create", "nav_show_direct", "nav_show_profile",
     };
-
-    /** Only Reels defaults to hidden; see {@link #isReelsTabShown()}. */
-    public static boolean navDefault(String key) {
-        return !"nav_show_reels".equals(key);
-    }
 
     /** Whether the bottom-bar icon for a {@code nav_show_*} key is currently shown. */
     public static boolean isNavTabShown(String navKey) {
         // A running unlock session also brings back the icon of what it opens.
-        if ("nav_show_reels".equals(navKey) && Timer.unlocks("block_reels")) return true;
+        if ("nav_show_reels".equals(navKey)) return !isReelsBlocked();
         if ("nav_show_search".equals(navKey) && Timer.unlocks("block_explore")) return true;
         if ("nav_show_home".equals(navKey)) return isHomeTabShown();
         if ("nav_show_direct".equals(navKey) && isQuoicouviewEnabled()) return true;
-        return getBlocked(navKey, navDefault(navKey));
+        return getBlocked(navKey, true);
     }
 
     /** The {@code nav_show_*} key behind a bottom-bar tab's resource name, or null. */
@@ -445,7 +445,6 @@ public final class Config {
         HashMap<String, Boolean> baseline = new HashMap<>();
         baseline.put("block_feed", storedBlocked("block_feed"));
         baseline.put("block_explore", storedBlocked("block_explore"));
-        baseline.put("block_reels", storedBlocked("block_reels"));
         baseline.put("block_friends_lane", storedBlocked("block_friends_lane"));
         baseline.put("block_stories", storedBlocked("block_stories"));
         baseline.put("block_instants", storedBlocked("block_instants"));
@@ -455,7 +454,7 @@ public final class Config {
         baseline.put("block_comments", storedBlocked("block_comments"));
         baseline.put("limit_following_feed", isFollowingFeedOnly());
         for (String key : NAV_KEYS) {
-            baseline.put(key, getBlocked(key, navDefault(key)));
+            baseline.put(key, getBlocked(key, true));
         }
         sBaseline = baseline;
     }
@@ -479,8 +478,7 @@ public final class Config {
      */
     private static boolean lockableDefault(String key) {
         if (key == null) return false;
-        if (key.startsWith("nav_show_")) return navDefault(key);
-        return false;
+        return key.startsWith("nav_show_");
     }
 
     /**
@@ -567,5 +565,5 @@ public final class Config {
 
     public static void setNeedsRestart() { sNeedsRestart = true; }
 
-    public static boolean isRestartPending() { return sNeedsRestart; }
+    public static boolean isRestartPending() { return sNeedsRestart || Tint.isChanged(); }
 }

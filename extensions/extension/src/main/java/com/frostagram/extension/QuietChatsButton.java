@@ -40,8 +40,7 @@ final class QuietChatsButton {
         boolean wanted = Config.isQuietChatsButtonEnabled() && !MessagesPage.isSearching()
                 && (QuietChats.hasAway() || InboxHeader.offersRequests());
         if (button != null && (!wanted || button.getParent() != page)) {
-            button.remove();
-            sButton = new WeakReference<>(null);
+            remove();
             button = null;
         }
         int waiting = InboxHeader.offersRequests() ? InboxHeader.requests() : 0;
@@ -54,12 +53,18 @@ final class QuietChatsButton {
         sButton = new WeakReference<>(button);
     }
 
+    static void remove() {
+        CornerButton button = sButton.get();
+        if (button != null) button.remove();
+        sButton = new WeakReference<>(null);
+    }
+
     static int place(ViewGroup page, int bottom) {
-        return CornerButton.place(sButton.get(), page, bottom);
+        return CornerButton.place(sButton.get(), page, false, bottom);
     }
 
     private static void open(ViewGroup page) {
-        if (!PageSheet.isOpen()) new Sheet(page.getContext(), page.getHeight()).open(page, true);
+        if (!PageSheet.isOpen()) new Sheet(page.getContext(), page.getHeight()).open(page, 1f);
     }
 
     /** Everyone who is quiet, whoever wrote last first. */
@@ -92,7 +97,7 @@ final class QuietChatsButton {
             ImageView picture = new ImageView(context);
             picture.setScaleType(ImageView.ScaleType.CENTER_CROP);
             face.addView(picture);
-            Pictures.load(picture, QuietChats.pictureOf(chat.id), Settings.dp(context, PICTURE_DP));
+            Pictures.load(picture, chat.id, () -> QuietChats.pictureOf(chat.id), Settings.dp(context, PICTURE_DP));
             boolean fresh = QuietChats.isFresh(chat.id);
             return row(context, face, chat.name, fresh ? "New message" : chat.detail, fresh,
                     () -> show(context, chat.id));

@@ -74,7 +74,7 @@ final class DayCard extends LinearLayout {
         setVisibility(INVISIBLE);
         Press.onClick(this, v -> {
             if (getParent() instanceof ViewGroup && !PageSheet.isOpen()) {
-                new TodaySheet(context).open((ViewGroup) getParent(), false);
+                new TodaySheet(context).open((ViewGroup) getParent(), 0.5f);
             }
         });
     }
@@ -86,14 +86,22 @@ final class DayCard extends LinearLayout {
         return lp;
     }
 
-    /** End before the buttons in the corner, or go the whole way. */
-    void makeRoom(boolean beside) {
+    /** Leave a button in the left or right corner its place, or go the whole way. */
+    void makeRoom(boolean onLeft, boolean onRight) {
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) getLayoutParams();
-        int margin = Settings.dp(getContext(), beside
-                ? 2 * CornerButton.EDGE_DP + CornerButton.SIZE_DP : CornerButton.EDGE_DP);
-        if (lp.rightMargin == margin) return;
-        lp.rightMargin = margin;
+        int left = room(onLeft), right = room(onRight);
+        if (lp.leftMargin == left && lp.rightMargin == right) return;
+        lp.leftMargin = left;
+        lp.rightMargin = right;
         setLayoutParams(lp);
+        if (narrow == (onLeft && onRight)) return;
+        narrow = onLeft && onRight;
+        if (date.length() > 0) write(chats);
+    }
+
+    private int room(boolean button) {
+        return Settings.dp(getContext(), button
+                ? 2 * CornerButton.EDGE_DP + CornerButton.SIZE_DP : CornerButton.EDGE_DP);
     }
 
     /**
@@ -107,6 +115,8 @@ final class DayCard extends LinearLayout {
         }
     }
 
+    /** Between two buttons there is only room for a short date. */
+    private boolean narrow;
     private boolean focus;
     private long focusUntil;
 
@@ -115,7 +125,7 @@ final class DayCard extends LinearLayout {
         focus = QuietChats.isEveryone();
         focusUntil = QuietChats.everyoneUntil();
         Locale locale = Locale.getDefault();
-        put(date, new SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, "EEEEMMMd"), locale)
+        put(date, new SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, narrow ? "EEEMMMd" : "EEEEMMMd"), locale)
                 .format(new Date()));
         long ms = UsageClock.todayMs();
         put(facts, UsageClock.describe(ms) + " today \u00b7 " + (focus ? TodaySheet.focusText(getContext())
@@ -194,7 +204,7 @@ final class DayCard extends LinearLayout {
             paint.setColor(Settings.OUTLINE_VARIANT);
             canvas.drawRoundRect(0f, 0f, getWidth(), getHeight(), round, round, paint);
             if (part <= 0f) return;
-            paint.setColor(Settings.PRIMARY);
+            paint.setColor(Tint.of(Tone.DAY, Shade.CYAN));
             canvas.drawRoundRect(0f, 0f, Math.max(getHeight(), getWidth() * part), getHeight(), round, round, paint);
         }
     }

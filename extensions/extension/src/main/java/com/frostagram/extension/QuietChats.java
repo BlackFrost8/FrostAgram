@@ -2,6 +2,7 @@ package com.frostagram.extension;
 
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -17,7 +18,9 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Quiet chats: people whose chat stays off the Messages tab until they send
@@ -97,10 +100,26 @@ public final class QuietChats {
     /** When that ends by itself, by the clock; 0 for not until switched off, -1 until loaded. */
     private static volatile long sEveryoneUntil = -1L;
     /**
-     * A chat's activity time when it was last opened with read receipts hidden, oldest
-     * first; null until loaded. Guarded by the class. See {@link #onSeen}.
+     * A thread's activity time when it was last opened with read receipts hidden, oldest first; null
+     * until loaded. Those from older versions are by chat. Guarded by SEEN. See {@link #onSeen}.
      */
     private static Map<String, Long> sSeen;
+    /** For that alone: Instagram may ask while it holds locks of its own. */
+    private static final Object SEEN = new Object();
+    /** The threads opened with read receipts hidden since the app started. */
+    private static final Set<String> OPENED = ConcurrentHashMap.newKeySet();
+    /** Those of them that seem to be read further than is remembered, see {@link #settle}. */
+    private static final Map<String, Pending> PENDING = new ConcurrentHashMap<>();
+    private static final long SURE_MS = 2000L;
+
+    private static final class Pending {
+        final long activity, since;
+
+        Pending(long activity, long since) {
+            this.activity = activity;
+            this.since = since;
+        }
+    }
     private static volatile WeakReference<Object> sInbox = new WeakReference<>(null);
 
     /** Whose inbox all of this is about. */
@@ -124,6 +143,9 @@ public final class QuietChats {
                     IDS.clear();
                     THREADS.clear();
                     PICTURES.clear();
+                    OPENED.clear();
+                    PENDING.clear();
+                    sAsked = 0;
                     sRecent = new LinkedHashMap<>();
                     InboxHeader.forgetRequests();
                 }
@@ -149,6 +171,66 @@ public final class QuietChats {
         } catch (Throwable ignored) {
             // an unknown chat is never hidden
         }
+    }
+
+    // --- Chats the inbox has not loaded ---------------------------------------------------
+
+    /** What loads the chats of an inbox page, for each of those there are, the latest first. */
+    private static final List<WeakReference<Object>> LOADERS = new ArrayList<>();
+    private static final int MOST_ASKED = 15;
+    private static final long ASK_MS = 1200L;
+    private static final AtomicBoolean ASKING = new AtomicBoolean();
+    private static volatile int sAsked;
+
+    /** Instagram makes something that loads the chats of an inbox page, and has yet to fill it in. */
+    public static void onInboxLoader(Object loader) {
+        synchronized (LOADERS) {
+            LOADERS.removeIf(one -> one.get() == null);
+            LOADERS.add(0, new WeakReference<>(loader));
+        }
+    }
+
+    /**
+     * Instagram loads older chats as the inbox is scrolled. With most of them kept quiet there is
+     * nothing to scroll, and the button's list has no picture and no time for those further down.
+     * So the next ones are asked for, page by page, until every quiet chat is known.
+     */
+    private static void askForMore() {
+        if (sAsked >= MOST_ASKED || !isAnyUnknown() || !ASKING.compareAndSet(false, true)) return;
+        new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            ASKING.set(false);
+            try {
+                Object loader = loader();
+                if (loader == null) return;
+                // Each page that comes in has the list built again, and that asks for the next.
+                sAsked++;
+                loadMore(loader);
+            } catch (Throwable ignored) {
+                // they stay without a picture
+            }
+        }, ASK_MS);
+    }
+
+    private static boolean isAnyUnknown() {
+        for (String id : quiet().keySet()) if (!STATES.containsKey(id)) return true;
+        return false;
+    }
+
+    /** The one of the Messages page, not of the requests. */
+    private static Object loader() {
+        Object inbox = sInbox.get();
+        if (inbox == null) return null;
+        synchronized (LOADERS) {
+            for (WeakReference<Object> one : LOADERS) {
+                Object loader = one.get();
+                try {
+                    if (loader != null && inboxOf(loader) == inbox) return loader;
+                } catch (Throwable ignored) {
+                    // of a page that is gone
+                }
+            }
+        }
+        return null;
     }
 
     /** The inbox is about to build its list; kept to have it built again on demand. */
@@ -193,27 +275,75 @@ public final class QuietChats {
             sShown = isEveryone();
             if (kept != null) field.set(update, kept);
             MessagesPage.onInboxList(shown, notes);
+            askForMore();
         } catch (Throwable ignored) {
             // the list goes through as Instagram built it
         }
     }
 
     /**
-     * Instagram is about to mark a chat as read. With read receipts hidden (Ghost
-     * mode) that never happens and the chat stays unread, so a quiet one would never
-     * leave the list: remember how far it was read instead. Every chat is remembered,
-     * for when everyone is made quiet later.
+     * Instagram is about to mark a chat as read. With read receipts hidden (Ghost mode) its
+     * servers never hear of that and go on calling the chat unread: remember how far it was
+     * read. Every chat is remembered, for when everyone is made quiet later.
      */
     public static void onSeen(String thread) {
         try {
             if (thread == null || !Ghost.hideDmSeen()) return;
+            OPENED.add(thread);
             String id = IDS.get(thread);
             State state = id == null ? null : STATES.get(id);
-            if (state == null || !remember(id, state.activity)) return;
+            // The state is the one of the thread a row was last built from.
+            if (state == null || !thread.equals(THREADS.get(id)) || !remember(thread, state.activity)) return;
             if (applies(id)) refresh();
         } catch (Throwable ignored) {
             // the chat stays in the list until it is answered
         }
+    }
+
+    /**
+     * Instagram asks whether a chat is unread, and has this answer. One that was read with
+     * read receipts hidden stays read until there is something new in it, or until the user
+     * marks it as unread.
+     */
+    public static boolean isUnread(Object key, boolean unread, boolean marked, long activity) {
+        try {
+            if (marked) return unread;
+            if (!unread && OPENED.isEmpty()) return false;
+            String thread = threadId(key);
+            if (unread) {
+                if (thread != null) PENDING.remove(thread);
+                return !wasRead(idOf(key), thread, activity);
+            }
+            // What comes in while a chat is open is read as well, and by now Instagram knows.
+            if (thread != null && OPENED.contains(thread)) settle(thread, activity);
+        } catch (Throwable ignored) {
+            // Instagram's own answer
+        }
+        return unread;
+    }
+
+    /**
+     * A chat is read this far, as it seems. Instagram sets its time and its latest message one after the
+     * other, so for a moment that can seem so of a new message as well. Only what is still so after
+     * a while is remembered, or that message would never show.
+     */
+    private static void settle(String thread, long activity) {
+        if (activity <= seenAt("t:" + thread)) return;
+        long now = SystemClock.elapsedRealtime();
+        Pending before = PENDING.get(thread);
+        if (before == null || before.activity != activity) {
+            PENDING.put(thread, new Pending(activity, now));
+            // Instagram asks again as it builds the list.
+            new Handler(Looper.getMainLooper()).postDelayed(QuietChats::rebuildInbox, SURE_MS + 200L);
+        } else if (now - before.since >= SURE_MS) {
+            PENDING.remove(thread);
+            remember(thread, activity);
+        }
+    }
+
+    private static boolean wasRead(String id, String thread, long activity) {
+        long seenAt = Math.max(id == null ? 0 : seenAt(id), thread == null ? 0 : seenAt("t:" + thread));
+        return seenAt > 0 && activity <= seenAt;
     }
 
     // --- Rules --------------------------------------------------------------------
@@ -222,9 +352,7 @@ public final class QuietChats {
     static boolean isHidden(String id) {
         if (id == null || !applies(id)) return false;
         State state = STATES.get(id);
-        if (state == null) return false;
-        long seenAt = state.unread ? seenAt(id) : 0;
-        return !state.unread || (seenAt > 0 && state.activity <= seenAt);
+        return state != null && (!state.unread || wasRead(id, threadOf(id), state.activity));
     }
 
     /** Whether the quiet rules apply to a chat: chosen, or everyone is quiet for now. */
@@ -456,15 +584,16 @@ public final class QuietChats {
     /** Have the inbox and the stories built again, so that a change shows without a restart. */
     static void refresh() {
         QuietStories.refresh();
-        final Object inbox = sInbox.get();
-        if (inbox == null) return;
-        new Handler(Looper.getMainLooper()).post(() -> {
-            try {
-                rebuild(inbox);
-            } catch (Throwable ignored) {
-                // the change shows with the inbox's next update
-            }
-        });
+        if (sInbox.get() != null) new Handler(Looper.getMainLooper()).post(QuietChats::rebuildInbox);
+    }
+
+    private static void rebuildInbox() {
+        try {
+            Object inbox = sInbox.get();
+            if (inbox != null) rebuild(inbox);
+        } catch (Throwable ignored) {
+            // the change shows with the inbox's next update
+        }
     }
 
     private static Map<String, Chat> quiet() {
@@ -507,13 +636,21 @@ public final class QuietChats {
         }
     }
 
-    private static synchronized long seenAt(String id) {
-        Long at = seen().get(id);
-        return at == null ? 0 : at;
+    private static long seenAt(String id) {
+        synchronized (SEEN) {
+            Long at = seen().get(id);
+            return at == null ? 0 : at;
+        }
     }
 
-    /** Remember how far a chat was read; false when that was known already. */
-    private static synchronized boolean remember(String id, long activity) {
+    /** Remember how far a thread was read; false when that was known already. */
+    private static boolean remember(String thread, long activity) {
+        synchronized (SEEN) {
+            return keep("t:" + thread, activity);
+        }
+    }
+
+    private static boolean keep(String id, long activity) {
         Map<String, Long> seen = seen();
         if (activity <= seenAt(id)) return false;
         seen.remove(id);
@@ -535,7 +672,7 @@ public final class QuietChats {
         return true;
     }
 
-    private static synchronized Map<String, Long> seen() {
+    private static Map<String, Long> seen() {
         if (sSeen != null) return sSeen;
         Map<String, Long> out = new LinkedHashMap<>();
         String stored = Config.getString(KEY_SEEN, null);
@@ -677,6 +814,16 @@ public final class QuietChats {
 
     static String username(Object recipient) {
         return null;
+    }
+
+    /** The inbox that something from {@link #onInboxLoader} loads chats for. */
+    static Object inboxOf(Object loader) {
+        return null;
+    }
+
+    /** Ask for the next page of chats. False if one is on its way already, or there is none. */
+    static boolean loadMore(Object loader) {
+        return false;
     }
 
     /** Whether the inbox's state has a search in progress. */

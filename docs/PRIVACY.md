@@ -17,7 +17,8 @@ Authentication is handled by Instagram inside the app.
 Content requests (feed, discovery, Reels, stories) keep Instagram's native
 transport. The content switches filter successful delivery responses locally, after
 reception, so blocked lists do not reach the interface. HTTP errors and security
-notices retain Instagram's handling.
+notices retain Instagram's handling. While a chat on your quiet list has not been
+loaded yet, the older pages of your inbox are requested the way scrolling does.
 
 **Telemetry is blocked by default.** With *Block telemetry* on (Settings → Privacy),
 the requests that upload Instagram's usage analytics are cancelled before they leave
@@ -26,7 +27,7 @@ experiment-exposure log, activity-feed impression logs and Meta's ad-measurement
 pixel in the in-app browser. Sign-in, two-factor, integrity and security checks,
 configuration, uploads and messages are never cancelled. Read receipts, the typing
 indicator and story views are separate ghost-mode options (Settings → Privacy, all
-off by default): when on, Instagram's "mark thread seen" mutation is not queued, the
+off by default): when on, Instagram's "mark thread seen" mutation is not sent, the
 composer no longer reports typing, and the request that reports watched stories is
 cancelled on the phone. The switch can be turned
 off at any time, including under the permanent lock, which restores Instagram's own
@@ -35,11 +36,17 @@ telemetry.
 **Quiet chats** are decided on the phone. The names and account ids of the people you make
 quiet are kept in the app's own preferences and are never sent anywhere; the other chats
 offered on that page are held in memory only. The list behind the quiet chats button loads
-profile pictures from Instagram's own image servers, as the inbox does. With *Hide DM read receipts* on, the ids of the
-last 500 chats you opened, and how far you read them, are kept there too.
+profile pictures from Instagram's own image servers, as the inbox does, and keeps small copies of up to 400 of them in the
+app's cache, under names that do not tell whose they are. With *Hide read receipts* on, the ids of the
+last 500 chats you opened, and how far you read them, are kept in the preferences too.
 
 **The day card** on the Messages page counts how long the app was on screen. Only a number of
 milliseconds for each of the last seven days is kept, on the phone.
+
+**Stickers.** *Add from gallery* and *Add from files* open the phone's own gallery and file picker, so FrostAgram
+gets the pictures you pick and cannot see any other. What it keeps are two smaller copies, one without colours and
+one with them for cropping, in the app's own folder on the phone. *Remove* deletes both. Neither the picture nor
+the copies are sent anywhere.
 
 **Removed stories.** For a few people whose stories were watched, their account id and a time are
 kept on the phone for two days, so that they do not come back without a new story.

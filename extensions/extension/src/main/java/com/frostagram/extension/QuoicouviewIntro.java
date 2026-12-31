@@ -138,7 +138,7 @@ public final class QuoicouviewIntro {
 
             dialog.setContentView(frame);
             dialog.setCanceledOnTouchOutside(true);
-            Settings.styleWindow(dialog, 0, 0.6f);
+            Settings.styleWindow(dialog, 0, Settings.QUESTION_DIM);
             dialog.show();
             // Recorded once on screen, so a launch that dies first asks again.
             Config.setQuoicouviewIntroShown();

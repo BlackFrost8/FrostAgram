@@ -18,6 +18,8 @@ import java.lang.ref.WeakReference;
  * left free: a whole room of it on an empty page, a small vault under a few chats. No
  * names, no faces and no words: those are what the user put away. A tap opens the day
  * ({@link TodaySheet}), where the quiet can be ended.
+ *
+ * Without Cold Cellar, or with the scene turned off, only the user's stickers are there ({@link Stickers}).
  */
 final class CellarScene extends View {
 
@@ -32,6 +34,7 @@ final class CellarScene extends View {
     private static int sFrames;
 
     private int jars;
+    private boolean built = true;
     private CellarArt art;
     private boolean shown;
     private boolean tap;
@@ -43,7 +46,7 @@ final class CellarScene extends View {
         setOnClickListener(v -> {
             if (getParent() instanceof ViewGroup && !PageSheet.isOpen()) {
                 Press.puff(this);
-                new TodaySheet(context).open((ViewGroup) getParent(), false);
+                new TodaySheet(context).open((ViewGroup) getParent(), 0.5f);
             }
         });
         setAlpha(0f);
@@ -58,19 +61,36 @@ final class CellarScene extends View {
     }
 
     /** Every layout pass comes by here, so only what changed is drawn or said again. */
-    void update(int resting) {
-        String says = describe(resting, QuietChats.isEveryone() ? TodaySheet.focusText(getContext()) : null);
+    void update(int resting, boolean cellar) {
+        String says = describe(cellar, resting, QuietChats.isEveryone() ? TodaySheet.focusText(getContext()) : null);
         if (!says.contentEquals(getContentDescription() == null ? "" : getContentDescription())) setContentDescription(says);
         int next = Math.min(resting, MANY);
-        if (next == jars) return;
+        if (next == jars && cellar == built) return;
         jars = next;
+        built = cellar;
         art = null;
         invalidate();
     }
 
+    /** The stickers changed, or their pictures are there now. */
+    static void redraw() {
+        CellarScene scene = sScene.get();
+        if (scene == null) return;
+        scene.art = null;
+        scene.invalidate();
+    }
+
+    /** How wide and how high it is on the page, in dp, or null when there is none. */
+    static int[] lastSize() {
+        CellarScene scene = sScene.get();
+        if (scene == null || !scene.shown || scene.getHeight() == 0) return null;
+        float density = scene.getResources().getDisplayMetrics().density;
+        return new int[]{Math.round(scene.getWidth() / density), Math.round(scene.getHeight() / density)};
+    }
+
     /** What a screen reader says for the drawing, which has no words of its own. */
-    static String describe(int resting, String focus) {
-        return (resting == 1 ? "1 quiet chat. " : resting + " quiet chats. ") + (focus == null ? "" : focus + ". ") + "Open your day";
+    static String describe(boolean cellar, int resting, String focus) {
+        return (resting == 0 ? cellar ? "Cellar. " : "Stickers. " : resting == 1 ? "1 quiet chat. " : resting + " quiet chats. ") + (focus == null ? "" : focus + ". ") + "Open your day";
     }
 
     /**
@@ -136,6 +156,12 @@ final class CellarScene extends View {
 
     // --- Touches ------------------------------------------------------------------------
 
+    /** Without the cellar only the stickers can be tapped, not what is empty around them. */
+    private boolean isOn(MotionEvent event) {
+        float density = getResources().getDisplayMetrics().density;
+        return built || art != null && !art.under(event.getX() / density, event.getY() / density, 0f, one -> true).isEmpty();
+    }
+
     /** The list under the drawing gets them too, so that it can still be pulled down here. */
     @Override
     public boolean onTouchEvent(MotionEvent event) {
@@ -150,7 +176,7 @@ final class CellarScene extends View {
                     || Math.hypot(event.getRawX() - downX, event.getRawY() - downY) > slop) tap = false;
         }
         boolean tapped = action == MotionEvent.ACTION_UP && tap
-                && event.getEventTime() - event.getDownTime() < ViewConfiguration.getLongPressTimeout();
+                && event.getEventTime() - event.getDownTime() < ViewConfiguration.getLongPressTimeout() && isOn(event);
         View under = MessagesPage.listPart();
         if (under != null) {
             MotionEvent passed = MotionEvent.obtain(event);
@@ -169,7 +195,13 @@ final class CellarScene extends View {
     /** The frost drew a frame: every third one moves the cellar along, so that it needs none of its own. */
     static void onFrostFrame() {
         CellarScene scene = sScene.get();
-        if (scene != null && ++sFrames % 3 == 0 && scene.isShown() && ValueAnimator.areAnimatorsEnabled()) scene.invalidate();
+        if (scene != null && scene.built && ++sFrames % 3 == 0 && scene.isShown() && ValueAnimator.areAnimatorsEnabled()) scene.invalidate();
+    }
+
+    /** There are no more of those: from the next time it is drawn on it keeps its own time. */
+    static void onFrostRest() {
+        CellarScene scene = sScene.get();
+        if (scene != null) scene.invalidate();
     }
 
     @Override
@@ -180,9 +212,11 @@ final class CellarScene extends View {
     @Override
     protected void onDraw(Canvas canvas) {
         if (art == null) {
-            art = new CellarArt(getWidth(), getHeight(), getResources().getDisplayMetrics().density, jars);
+            Stickers.load(getContext(), CellarScene::redraw);
+            art = new CellarArt(getWidth(), getHeight(), getResources().getDisplayMetrics().density, jars, Cellar.order(), null, built, Cellar.isLit());
         }
-        boolean moves = ValueAnimator.areAnimatorsEnabled();
+        // Stickers alone stand still.
+        boolean moves = built && ValueAnimator.areAnimatorsEnabled();
         art.draw(canvas, moves ? (getDrawingTime() % 3_600_000L) / 1000f : 0f);
         // Without the frost it keeps its own time. Not while the page is off screen: then
         // nothing is drawn, and this is not called.

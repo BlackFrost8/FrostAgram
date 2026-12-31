@@ -3,6 +3,7 @@ package com.frostagram.patches.display
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.bytecodePatch
+import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
@@ -59,5 +60,41 @@ val frostBackdropPatch = bytecodePatch(
                 move-result-wide p2
             """,
         )
+
+        // Circles are drawn past that: drawCircle(style, radius, alpha, blend mode, colour, centre) makes
+        // a paint of the colour and hands it to the canvas. The scope that draws for a whole screen
+        // and the one for a part of it both have it.
+        val circles = mutableListOf<Pair<String, String>>()
+        classDefForEach { classDef ->
+            if (AccessFlags.INTERFACE.isSet(classDef.accessFlags)) return@classDefForEach
+            classDef.methods.filter { method ->
+                !AccessFlags.STATIC.isSet(method.accessFlags) && method.returnType == "V" &&
+                    method.params.run { size == 6 && first().startsWith("L") && drop(1) == listOf("F", "F", "I", "J", "J") }
+            }.forEach { method ->
+                val calls = method.implementation?.instructions?.mapNotNull {
+                    methodRef((it as? ReferenceInstruction)?.reference)?.let { called -> it.opcode to called }
+                }.orEmpty()
+                val paints = calls.any { (opcode, called) ->
+                    opcode == Opcode.INVOKE_STATIC_RANGE && called.returnType.startsWith("L") &&
+                        called.parameterTypes.map(CharSequence::toString).takeLast(3) == listOf("F", "I", "J")
+                }
+                val draws = calls.any { (opcode, called) ->
+                    opcode == Opcode.INVOKE_INTERFACE && called.parameterTypes.map(CharSequence::toString).drop(1) == listOf("F", "J")
+                }
+                if (paints && draws) circles += classDef.type to method.name
+            }
+        }
+        if (circles.size != 2) throw PatchException("Expected two Compose scopes that draw circles, found ${circles.size}")
+        for ((type, name) in circles) {
+            mutableClassDefBy(type).methods.single {
+                it.name == name && it.params.size == 6 && it.params.drop(1) == listOf("F", "F", "I", "J", "J")
+            }.addInstructions(
+                0,
+                """
+                    invoke-static/range { p5 .. p6 }, Lcom/frostagram/extension/Frost;->circleColor(J)J
+                    move-result-wide p5
+                """,
+            )
+        }
     }
 }

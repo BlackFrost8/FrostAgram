@@ -6,9 +6,10 @@ import java.net.URI;
  * Ghost mode: three independent options, all off by default, under Privacy.
  *
  * <ul>
- *   <li><b>DM read receipts</b>: Instagram's "mark thread seen" mutation is never
- *   queued, so the other person does not get "Seen". The conversation stays unread
- *   on this phone too, since the same mutation is what marks it read.</li>
+ *   <li><b>DM read receipts</b>: Instagram marks an opened chat as read on this phone
+ *   and is told that this was sent, which it was not, so the other person does not get
+ *   "Seen". {@link QuietChats#isUnread} keeps it read once Instagram's servers, which
+ *   do not know, are asked again.</li>
  *   <li><b>Typing indicator</b>: the composer's text watcher stops right after it
  *   records the text, before it tells the thread you are typing.</li>
  *   <li><b>Story views</b>: the batch that reports seen stories

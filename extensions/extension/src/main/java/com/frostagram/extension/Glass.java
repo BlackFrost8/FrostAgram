@@ -28,16 +28,14 @@ import java.util.WeakHashMap;
  */
 public final class Glass {
 
-    /** Cards and buttons: a little lighter than the page, letting a third of it through. */
-    static final int PANEL = 0xB30C1518;
+    /** How solid a window over a page is: what is behind it can still be made out. Instagram's lie over photos and texts. */
+    private static final int PANE = 0xB8, SHEET_PANE = 0xCC;
     /** How dark the page gets behind the bottom bar's icons, from its top edge to the screen's. */
     private static final int[] BAR_ALPHA = {0x00, 0x99, 0xD9, 0xF2};
     private static final float[] BAR_AT = {0f, 0.32f, 0.68f, 1f};
-    /** What the frost comes down to at the bottom of the screen. */
-    private static final int BAR_BASE = Frost.FLOOR;
     /** The search bar and the chosen icon of the bottom bar, one step up. */
     private static final int FIELD = 0x8C1C3036;
-    private static final int HAIRLINE = 0xFF1C2E33;
+    private static final int SHEETS = 0x28;
 
     private static final Paint FADE = new Paint(Paint.DITHER_FLAG);
     private static int sFadeHeight, sFadeBase;
@@ -46,10 +44,14 @@ public final class Glass {
 
     private Glass() {}
 
+    /** The colour of a window ({@link Tint#window}), see-through unless that is switched off. */
+    static int pane(Tone tone) {
+        return Tint.window(tone) & 0xFFFFFF | (!Config.isGlassEnabled() ? 0xFF : tone == Tone.SHEET ? SHEET_PANE : PANE) << 24;
+    }
+
+    /** A card on a page, or over it. */
     static GradientDrawable panel(Context context, float radiusDp) {
-        GradientDrawable glass = Settings.roundedRect(PANEL, radiusDp, context);
-        glass.setStroke(Settings.dp(context, 1), HAIRLINE);
-        return glass;
+        return Settings.roundedRect(pane(Tone.PANEL), radiusDp, context);
     }
 
     /**
@@ -67,7 +69,7 @@ public final class Glass {
             if (!(owner instanceof View)) return false;
             int width = ((View) owner).getWidth(), height = ((View) owner).getHeight();
             if (width == 0 || height == 0) return false;
-            int base = !isDark(color) ? color : Frost.isOn() ? BAR_BASE : Frost.PAGE;
+            int base = !isDark(color) ? color : Frost.floor();
             if (sFadeHeight != height || sFadeBase != base) {
                 int[] colors = new int[BAR_ALPHA.length];
                 for (int i = 0; i < colors.length; i++) colors[i] = base & 0x00FFFFFF | BAR_ALPHA[i] << 24;
@@ -88,7 +90,7 @@ public final class Glass {
             int argb = (int) (color >> 32);
             if ((color & 0xFFFFFFFFL) != 0L || Color.alpha(argb) != 255 || !isDark(argb)
                     || !Config.isGlassEnabled()) return color;
-            return (long) FIELD << 32;
+            return (long) Tint.themed(Tone.TAB, FIELD) << 32;
         } catch (Throwable ignored) {
             return color;
         }
@@ -105,7 +107,7 @@ public final class Glass {
             // Only the chosen state has a colour; the others stay empty under a tint.
             Drawable background = bar.getChildAt(i).getBackground();
             if (!(background instanceof StateListDrawable) || TINTED.contains(background) == glass) continue;
-            background.setTintList(glass ? ColorStateList.valueOf(FIELD) : null);
+            background.setTintList(glass ? ColorStateList.valueOf(Tint.themed(Tone.TAB, FIELD)) : null);
             if (glass) TINTED.add(background);
             else TINTED.remove(background);
         }
@@ -113,18 +115,22 @@ public final class Glass {
 
     /**
      * One of Instagram's dark greys, for buttons, fields and sheets, turned as far towards the
-     * frost as it can be without getting lighter or darker. Any other colour stays. The patches
-     * do the same to Instagram's palette (FrostPalette.grey): change both together.
+     * frost as it can be without getting lighter or darker, and then as {@link Tint} has it. Any
+     * other colour stays. The patches do the same to Instagram's palette (FrostPalette.grey):
+     * change both together.
      */
     static int grey(int argb) {
         int red = Color.red(argb), green = Color.green(argb), blue = Color.blue(argb);
         int most = Math.max(red, Math.max(green, blue)), least = Math.min(red, Math.min(green, blue));
-        if (Color.alpha(argb) != 255 || most < 0x19 || most > 0x48 || most - least > 0x12) return argb;
-        return 0xFF000000 | Math.round(red * 0.68f) << 16 | Math.round(green * 1.02f) << 8 | Math.round(blue * 1.08f);
+        if (Color.alpha(argb) != 255 || most < 0x19 || most > 0x48 || most - least > 0x12 || Tint.isPicked(argb)) return argb;
+        // The darkest are what sheets and cards are made of, the others lie on them.
+        return Tint.themed(most <= SHEETS ? Tone.SHEET : Tone.FIELD,
+                0xFF000000 | Math.round(red * 0.68f) << 16 | Math.round(green * 1.02f) << 8 | Math.round(blue * 1.08f));
     }
 
     static boolean isDark(int color) {
-        return Color.red(color) < 0x60 && Color.green(color) < 0x60 && Color.blue(color) < 0x60;
+        // One picked for sheets or fields can be lighter than Instagram's, but only exists in the dark theme.
+        return Tint.isPicked(color) || Color.red(color) < 0x60 && Color.green(color) < 0x60 && Color.blue(color) < 0x60;
     }
 
     // --- The + on your own story ----------------------------------------------------------

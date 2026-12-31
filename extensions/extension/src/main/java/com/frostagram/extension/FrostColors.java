@@ -11,7 +11,8 @@ import android.graphics.Color;
  *
  * The colours inside the app are replaced when it is built, with the same ramp: see
  * FrostPalette in the patches. Change both together. The pages Instagram's servers lay out
- * bring theirs along too, and pass through {@link #screenColor}.
+ * bring theirs along too, and pass through {@link #screenColor}. In a theme of another colour
+ * {@link Tint} has the last word on all of them.
  */
 public final class FrostColors {
     private FrostColors() {
@@ -37,6 +38,8 @@ public final class FrostColors {
     static int ring(int argb) {
         int red = argb >> 16 & 255, green = argb >> 8 & 255, blue = argb & 255;
         int max = Math.max(red, Math.max(green, blue)), min = Math.min(red, Math.min(green, blue));
+        // A watched one, in a grey of the dark theme.
+        if (max >= 0x24 && max <= 0x48 && max - min <= 0x12) return Tint.own(Tone.SEEN, argb);
         if (max < 115 || max - min < 0.4f * max) return argb;
         float range = max - min, hue;
         if (max == red) hue = 60f * (green - blue) / range;
@@ -46,11 +49,11 @@ public final class FrostColors {
 
         int alpha = argb & 0xFF000000;
         // The lighter green starts the ring, the darker one ends it.
-        if (hue >= 80f && hue <= 165f) return alpha | (max >= 195 ? CLOSE_FRIENDS_START : CLOSE_FRIENDS_END);
+        if (hue >= 80f && hue <= 165f) return Tint.themed(Tone.FRIENDS, alpha | (max >= 195 ? CLOSE_FRIENDS_START : CLOSE_FRIENDS_END));
         if (hue > 62f && hue < 250f) return argb;
         float from = hue - 255f;
         if (from < -5f) from += 360f;
-        return alpha | ramp(Math.max(0f, Math.min(1f, from / 160f)));
+        return Tint.themed(Tone.RING, alpha | ramp(Math.max(0f, Math.min(1f, from / 160f))));
     }
 
     /**
@@ -65,8 +68,11 @@ public final class FrostColors {
             if (blue == max && red < blue && max >= 115 && max - min >= 0.2f * max) {
                 float hue = 240f + 60f * (red - green) / (max - min);
                 // The brand's purple, as in charts, however dark it is.
-                if (hue >= 250f && hue < 262f) return argb & 0xFF000000 | 0x00FFFF;
-                if (hue >= 220f && hue < 250f) return argb & 0xFF000000 | accent(argb & 0xFFFFFF);
+                if (hue >= 250f && hue < 262f) return Tint.themed(Tone.LINK, argb & 0xFF000000 | 0x00FFFF);
+                if (hue >= 220f && hue < 250f) {
+                    int accent = accent(argb & 0xFFFFFF);
+                    return Tint.themed(accent == DEEP ? Tone.BUTTON : Tone.LINK, argb & 0xFF000000 | accent);
+                }
             }
             if (green == min && red - green >= 0.4f * max && blue - green >= 0.4f * max && blue >= 0.6f * red) return ring(argb);
             return Glass.grey(argb);

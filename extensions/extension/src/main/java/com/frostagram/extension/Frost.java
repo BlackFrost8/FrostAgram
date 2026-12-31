@@ -6,8 +6,11 @@ import android.app.Activity;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.ColorFilter;
 import android.graphics.Matrix;
 import android.graphics.Paint;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffColorFilter;
 import android.graphics.RadialGradient;
 import android.graphics.Rect;
 import android.graphics.RectF;
@@ -26,6 +29,7 @@ import android.view.TextureView;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
+import android.view.WindowManager;
 import android.view.inspector.WindowInspector;
 import android.widget.ImageView;
 
@@ -40,7 +44,8 @@ import java.util.Set;
 import java.util.WeakHashMap;
 
 /**
- * What is behind every page: a dark glow with {@link FrostParticles} rising over it.
+ * What is behind every page: a dark glow, and {@link FrostParticles} rising over it unless that
+ * is switched off.
  *
  * Instagram paints one colour behind its pages, again and again: the page, the list on it,
  * the header over that. Each of those backgrounds becomes a {@link Tile}, which paints the
@@ -62,7 +67,7 @@ public final class Frost {
      * The darkest the frost gets. Not black itself: an OLED pixel that is off takes a moment to
      * light up, so white text left a faint copy of itself behind while it moved over black.
      */
-    static final int FLOOR = 0xFF04080A;
+    private static final int FLOOR = 0xFF04080A;
     /** The glow, from its middle outwards. */
     private static final int[] GLOW = {0xFF06141A, 0xFF050C10, FLOOR};
     private static final float[] GLOW_AT = {0f, 0.6f, 1f};
@@ -81,9 +86,9 @@ public final class Frost {
 
     private static final Paint DUST = new Paint(Paint.FILTER_BITMAP_FLAG);
     /** For what something else covers, see {@link Tile#draw}. */
-    private static final Paint UNDER = new Paint();
+    private static final Paint UNDER = new Paint(), FILL = new Paint();
     static {
-        UNDER.setColor(FLOOR);
+        UNDER.setColor(floor());
     }
     private static final RectF BOX = new RectF();
     private static final Rect SEEN = new Rect();
@@ -108,18 +113,46 @@ public final class Frost {
         this.height = height;
         this.density = density;
         particles = new FrostParticles(width / density, height / density, new Random());
-        // An ellipse around a point a third down the window, reaching its far corners.
+        light();
+    }
+
+    /** An ellipse around a point a third down the window, reaching its far corners. */
+    private void light() {
         Matrix place = new Matrix();
         float corner = (float) Math.sqrt(2);
         place.setScale(width * 0.5f * corner, height * 0.65f * corner);
         place.postTranslate(width * 0.5f, height * 0.35f);
-        RadialGradient shader = new RadialGradient(0f, 0f, 1f, GLOW, GLOW_AT, Shader.TileMode.CLAMP);
+        int[] colors = new int[GLOW.length];
+        for (int i = 0; i < colors.length; i++) colors[i] = ground(GLOW[i]);
+        RadialGradient shader = new RadialGradient(0f, 0f, 1f, colors, GLOW_AT, Shader.TileMode.CLAMP);
         shader.setLocalMatrix(place);
         glow.setShader(shader);
     }
 
+    /** Whether anything rises over the glow. */
     static boolean isOn() {
         return Config.isFrostEnabled();
+    }
+
+    static int floor() {
+        return ground(FLOOR);
+    }
+
+    /** One of the glow's colours. Another one for the page still leaves its corners nearly black. */
+    private static int ground(int color) {
+        int own = Tint.own(Tone.GLOW);
+        if (own == 0) return Tint.of(color);
+        if (color == GLOW[0]) return own;
+        return Shade.mixed(own, 0xFF020304, color == FLOOR ? 0.75f : 0.45f);
+    }
+
+    /** Take on the theme's colour. The dust goes on from where it is. */
+    static void repaint() {
+        UNDER.setColor(floor());
+        sSprite = null;
+        for (Frost frost : SIZES) frost.light();
+        for (Tile tile : TILES) tile.invalidateSelf();
+        repane();
     }
 
     /**
@@ -127,14 +160,19 @@ public final class Frost {
      * sheet its colour with the dust, and on nothing ({@code TRANSPARENT}) only the dust.
      */
     static Drawable page(int color) {
-        Tile tile = new Tile(color);
+        return tile(color, color == SHEET ? Tile.SHEETS : color == Color.TRANSPARENT ? Tile.DUST : Tile.PAGE);
+    }
+
+    private static Tile tile(int color, int kind) {
+        Tile tile = new Tile(color, kind);
         TILES.add(tile);
         return tile;
     }
 
-    /** The switch changed. */
+    /** A switch for it or for what is see-through changed. */
     static void refresh() {
         for (Tile tile : TILES) tile.invalidateSelf();
+        repane();
         for (View window : new ArrayList<>(WINDOWS.keySet())) onLayout(window);
         wake();
     }
@@ -145,7 +183,12 @@ public final class Frost {
      * view the screen is in has it too, and that one is a tile. Its greys follow the palette.
      */
     public static long pageColor(long color) {
-        if (isPage(color)) return isOn() ? 0L : color;
+        if (isPage(color)) return 0L;
+        return (color & 0xFFFFFFFFL) == 0L ? (long) Glass.grey((int) (color >> 32)) << 32 : color;
+    }
+
+    /** The colour of a circle Compose is about to draw, as the tail of a note's bubble: it follows that. */
+    public static long circleColor(long color) {
         return (color & 0xFFFFFFFFL) == 0L ? (long) Glass.grey((int) (color >> 32)) << 32 : color;
     }
 
@@ -197,17 +240,26 @@ public final class Frost {
                 install(window);
                 continue;
             }
-            // Too small for a page: a message with a picture at most.
-            WINDOWS.put(window, new Front());
-            window.getViewTreeObserver().addOnGlobalLayoutListener(() -> FrostArt.search(window));
-            FrostArt.search(window);
+            // Too small for a page: a menu, or a message with a picture at most.
+            Front small = new Front();
+            small.isSmall = true;
+            WINDOWS.put(window, small);
+            window.getViewTreeObserver().addOnGlobalLayoutListener(() -> onSmallLayout(window));
+            onSmallLayout(window);
+        }
+    }
+
+    private static void onSmallLayout(View window) {
+        try {
+            lay(window, window.getWidth(), OVER);
+        } catch (Throwable ignored) {
+            // it keeps Instagram's own look
         }
     }
 
     private static void onLayout(View window) {
         try {
-            if (!isOn()) return;
-            lay(window, window.getWidth());
+            lay(window, window.getWidth(), isOverPage(window) ? OVER : PAGES);
             dustChat(window);
             dustSheet(window);
             findFront(window);
@@ -219,47 +271,182 @@ public final class Frost {
 
     private static void onScroll(View window) {
         try {
-            if (!isOn()) return;
-            lay(window, window.getWidth());
+            lay(window, window.getWidth(), isOverPage(window) ? OVER : PAGES);
             findFront(window);
         } catch (Throwable ignored) {
             // the rows get theirs with the next layout pass
         }
     }
 
+    /** Where a view is: on a page, on what lies over one, or in a window that lies there. */
+    private static final int PAGES = 0, OVER = 1, INSIDE = 2;
+
     /** Give every view with the page's colour behind it a tile instead. */
-    private static void lay(View view, int width) {
+    private static void lay(View view, int width, int where) {
         Drawable background = view.getBackground();
-        if (background != null && !(background instanceof Tile)) {
+        if (background != null) {
             // A narrow part in a sheet's colour is a button or a card, not the sheet.
-            Drawable frosted = frosted(background, view.getWidth() >= width * 0.9f);
-            if (frosted != background) view.setBackground(frosted);
+            boolean wide = view.getWidth() >= width * 0.9f;
+            if (where != PAGES && isWindow(view, background, wide, where)) {
+                where = INSIDE;
+            } else if (!(background instanceof Tile)) {
+                Drawable frosted = frosted(background, view, wide, where);
+                if (frosted != background) view.setBackground(frosted);
+            }
         }
         if (view instanceof ImageView) FrostArt.look((ImageView) view);
         if (!(view instanceof ViewGroup)) return;
         ViewGroup group = (ViewGroup) view;
         for (int i = 0; i < group.getChildCount(); i++) {
             View child = group.getChildAt(i);
-            if (child.getVisibility() != View.GONE) lay(child, width);
+            if (child.getVisibility() != View.GONE) lay(child, width, where);
+            // Instagram darkens the page with this one: what comes after it lies over that.
+            if (where == PAGES && child.getId() == sDimmer && sDimmer != 0) where = OVER;
         }
     }
+
+    // --- Windows over a page -------------------------------------------------------------------
+
+    /** The colour behind Instagram's sheets, and on them, made into a window's ({@link Glass#pane}). */
+    private static final Map<GradientDrawable, Integer> PANES = new WeakHashMap<>(), PAINTED = new WeakHashMap<>();
+    /** The filter each shape was painted with to find its colour. */
+    private static final Map<GradientDrawable, ColorFilter> FILTERS = new WeakHashMap<>();
+    private static ColorFilter sPane;
+    private static int sPaneColor, sDimmer;
+
+    /** Whether all of this window lies over a page, as a dialog or a menu does. */
+    private static boolean isOverPage(View window) {
+        if (sDimmer == 0) sDimmer = Hiders.resolveId(window.getContext(), "background_dimmer");
+        if (!(window.getLayoutParams() instanceof WindowManager.LayoutParams)) return false;
+        WindowManager.LayoutParams lp = (WindowManager.LayoutParams) window.getLayoutParams();
+        if (lp.type == WindowManager.LayoutParams.TYPE_BASE_APPLICATION) return false;
+        // One that fills the screen and does not darken what is behind it is a page.
+        return lp.width != ViewGroup.LayoutParams.MATCH_PARENT || lp.height != ViewGroup.LayoutParams.MATCH_PARENT
+                || (lp.flags & WindowManager.LayoutParams.FLAG_DIM_BEHIND) != 0;
+    }
+
+    /**
+     * Have the background of a sheet, a dialog or a menu see-through and in the page's colour.
+     * What is painted once more within it only lets it show, unless that hides something under
+     * it, as a row at the end of a list does.
+     */
+    private static boolean isWindow(View view, Drawable background, boolean wide, int where) {
+        if (background instanceof Tile) {
+            Tile tile = (Tile) background;
+            // A list under it may have been empty until now.
+            if (tile.kind != Tile.PAGE) tile.judge(view, where == INSIDE);
+            return tile.kind != Tile.PAGE;
+        }
+        if (background.getClass() == GradientDrawable.class) {
+            GradientDrawable shape = (GradientDrawable) background;
+            Integer before = PANES.get(shape);
+            boolean ours = before != null && shape.getColorFilter() == sPane;
+            if (ours && before == colorOf(shape)) return true;
+            // Instagram gave it another colour since, as over a reel: it may be one of these again.
+            if (ours) shape.setColorFilter(null);
+            if (before == null && where == INSIDE || !isSheet(shape)) {
+                PANES.remove(shape);
+                return false;
+            }
+            shape.mutate();
+            PANES.put(shape, colorOf(shape));
+            shape.setColorFilter(pane());
+            return true;
+        }
+        if (!wide || background.getClass() != ColorDrawable.class || ((ColorDrawable) background).getColor() != SHEET) return false;
+        view.setBackground(sheet(SHEET, view, where));
+        return true;
+    }
+
+    /** What a wide part in a sheet's colour gets, or in the page's over that. */
+    private static Drawable sheet(int color, View view, int where) {
+        if (where == PAGES) return page(color);
+        Tile tile = tile(color, Tile.WINDOW);
+        tile.judge(view, where == INSIDE);
+        return tile;
+    }
+
+    private static boolean isSheet(GradientDrawable shape) {
+        int color = colorOf(shape);
+        if (color != 0 && shape.getColorFilter() == null) return color == PAGE || isNear(color, SHEET);
+        // One that runs from a colour to another, or has a filter over it: only painting it tells.
+        Integer painted = PAINTED.get(shape);
+        if (painted == null || shape.getColorFilter() != FILTERS.get(shape)) {
+            Rect bounds = new Rect(shape.getBounds());
+            sample(shape);
+            restore(shape, bounds);
+            PAINTED.put(shape, painted = sSample.getPixel(SAMPLE / 2, SAMPLE / 2));
+            FILTERS.put(shape, shape.getColorFilter());
+        }
+        return painted == PAGE || isNear(painted, SHEET);
+    }
+
+    /** What makes a sheet's shape a window's. A filter, since Instagram's own would win over a tint. */
+    private static ColorFilter pane() {
+        int color = Glass.pane(Tone.SHEET);
+        if (sPane == null || color != sPaneColor) sPane = new PorterDuffColorFilter(sPaneColor = color, PorterDuff.Mode.SRC_IN);
+        return sPane;
+    }
+
+    private static void repane() {
+        ColorFilter before = sPane, now = pane();
+        for (GradientDrawable shape : PANES.keySet()) if (shape.getColorFilter() == before) shape.setColorFilter(now);
+    }
+
+    /** The one colour a shape was given, or 0. */
+    private static int colorOf(GradientDrawable shape) {
+        return shape.getColor() == null ? 0 : shape.getColor().getDefaultColor();
+    }
+
+    /** Whether it is that colour or one next to it: Instagram has more than one for its sheets. */
+    private static boolean isNear(int color, int other) {
+        return Color.alpha(color) == 255 && Math.abs(Color.red(color) - Color.red(other)) <= 4
+                && Math.abs(Color.green(color) - Color.green(other)) <= 4 && Math.abs(Color.blue(color) - Color.blue(other)) <= 4;
+    }
+
+    /** Whether something of the same sheet or dialog is drawn before this view, and where it is. */
+    private static boolean isCovering(View view) {
+        view.getLocationInWindow(AT);
+        int left = AT[0], top = AT[1], right = left + view.getWidth(), bottom = top + view.getHeight();
+        for (View at = view; at.getParent() instanceof ViewGroup; at = (View) at.getParent()) {
+            ViewGroup group = (ViewGroup) at.getParent();
+            // The page is before this one, and may be seen.
+            View dimmer = sDimmer == 0 ? null : childWithId(group, sDimmer);
+            int own = group.indexOfChild(at);
+            for (int i = dimmer == null ? 0 : group.indexOfChild(dimmer) + 1; i < group.getChildCount(); i++) {
+                View other = group.getChildAt(i);
+                // One that is raised higher is drawn later, wherever it is among them.
+                boolean before = other.getZ() == at.getZ() ? i < own : other.getZ() < at.getZ();
+                if (!before || other.getVisibility() != View.VISIBLE) continue;
+                other.getLocationInWindow(AT);
+                if (AT[0] < right && AT[0] + other.getWidth() > left && AT[1] < bottom && AT[1] + other.getHeight() > top) return true;
+            }
+            if (dimmer != null || group.getBackground() instanceof Tile && ((Tile) group.getBackground()).kind == Tile.WINDOW
+                    || group.getBackground() instanceof GradientDrawable && PANES.containsKey(group.getBackground())) return false;
+        }
+        return false;
+    }
+
+    private static View childWithId(ViewGroup group, int id) {
+        for (int i = 0; i < group.getChildCount(); i++) if (group.getChildAt(i).getId() == id) return group.getChildAt(i);
+        return null;
+    }
+
+    // --- Pages -------------------------------------------------------------------------------
 
     /**
      * A background with a tile wherever it has the page's plain colour: all of it, or the part
      * for a row that is not pressed. The same one if there is nothing to change.
      */
-    private static Drawable frosted(Drawable background, boolean wide) {
-        if (background.getClass() == ColorDrawable.class) {
-            int color = ((ColorDrawable) background).getColor();
-            return color == PAGE || wide && color == SHEET ? page(color) : background;
-        }
+    private static Drawable frosted(Drawable background, View view, boolean wide, int where) {
+        if (background.getClass() == ColorDrawable.class) return frosted(background, ((ColorDrawable) background).getColor(), view, wide, where);
         if (background.getClass() == StateListDrawable.class && Build.VERSION.SDK_INT >= 29) {
             StateListDrawable states = (StateListDrawable) background;
             boolean changes = false;
             Drawable[] parts = new Drawable[states.getStateCount()];
             for (int i = 0; i < parts.length; i++) {
                 Drawable part = states.getStateDrawable(i);
-                parts[i] = part == null ? null : frosted(part, wide);
+                parts[i] = part == null ? null : frosted(part, view, wide, where);
                 changes |= parts[i] != part;
             }
             if (!changes) return background;
@@ -272,7 +459,7 @@ public final class Frost {
             LayerDrawable layers = (LayerDrawable) background;
             for (int i = 0; i < layers.getNumberOfLayers(); i++) {
                 Drawable layer = layers.getDrawable(i);
-                Drawable part = layer == null ? null : frosted(layer, wide);
+                Drawable part = layer == null ? null : frosted(layer, view, wide, where);
                 if (part != layer) layers.setDrawable(i, part);
             }
             return background;
@@ -280,10 +467,14 @@ public final class Frost {
         // Shapes, and drawings of Instagram's own class, as behind its app bars.
         if (background.getClass() == GradientDrawable.class
                 || wide && !background.getClass().getName().startsWith("android.")) {
-            int color = plainColor(background);
-            return color == PAGE || wide && color == SHEET ? page(color) : background;
+            return frosted(background, plainColor(background), view, wide, where);
         }
         return background;
+    }
+
+    private static Drawable frosted(Drawable background, int color, View view, boolean wide, int where) {
+        if (wide && (color == SHEET || color == PAGE && where != PAGES)) return sheet(color, view, where);
+        return color == PAGE ? page(color) : background;
     }
 
     /**
@@ -302,15 +493,25 @@ public final class Frost {
             NOT_PLAIN.add(drawable);
             return 0;
         } finally {
-            drawable.setBounds(bounds);
+            restore(drawable, bounds);
         }
     }
 
-    private static int sampleColor(Drawable drawable) {
+    /** As big as it was. A view cut to its background's shape has taken on the small one's meanwhile. */
+    private static void restore(Drawable drawable, Rect bounds) {
+        drawable.setBounds(bounds);
+        drawable.invalidateSelf();
+    }
+
+    private static void sample(Drawable drawable) {
         if (sSample == null) sSample = Bitmap.createBitmap(SAMPLE, SAMPLE, Bitmap.Config.ARGB_8888);
         sSample.eraseColor(0);
         drawable.setBounds(0, 0, SAMPLE, SAMPLE);
         drawable.draw(new Canvas(sSample));
+    }
+
+    private static int sampleColor(Drawable drawable) {
+        sample(drawable);
         int[] pixels = new int[SAMPLE * SAMPLE];
         sSample.getPixels(pixels, 0, SAMPLE, 0, 0, SAMPLE, SAMPLE);
         if (pixels[0] != PAGE && pixels[0] != SHEET) return 0;
@@ -368,6 +569,8 @@ public final class Frost {
         int top, height;
         /** Whether that is a video, or a plain colour that is not the page's. */
         boolean isOther;
+        /** A window too small for a page, and for frost of its own. */
+        boolean isSmall;
 
         /** Whether it still hides everything behind it, as it does not while a page slides or fades. */
         boolean holds() {
@@ -459,7 +662,10 @@ public final class Frost {
         if (front != null && front.view.get() != null && !front.holds()) findFront(window);
         for (Tile tile : TILES) {
             View view = tile.view();
-            if (view != null && view.getRootView() == window && tile.moved(view)) tile.invalidateSelf();
+            if (view == null || view.getRootView() != window || !tile.moved(view)) continue;
+            // A part of a sheet can slide over a list without a new layout.
+            if (tile.kind > Tile.SHEETS) tile.judge(view, tile.inside);
+            tile.invalidateSelf();
         }
         wake();
     }
@@ -473,8 +679,8 @@ public final class Frost {
 
     /** Something on screen changed: move again if any of the frost can be seen. */
     static void wake() {
-        if (sRunning || !isOn()) return;
-        if (!moves()) {
+        if (sRunning) return;
+        if (!isOn() || !moves()) {
             FrostArt.lookLater();
             return;
         }
@@ -508,6 +714,10 @@ public final class Frost {
         }
         if (!seen) {
             sRunning = false;
+            // Otherwise it goes on together with the frost, once that can be seen again.
+            if (!isOn()) {
+                CellarScene.onFrostRest();
+            }
             return;
         }
         sLast = now;
@@ -547,12 +757,14 @@ public final class Frost {
         float right = left + bounds.right, bottom = top + bounds.bottom;
         if (behind) canvas.drawRect(left + bounds.left, top + bounds.top, right, bottom, glow);
         FrostParticles p = particles;
-        for (int i = 0; i < p.count; i++) {
+        float strong = 255f * CellarArt.strong();
+        int count = isOn() ? p.count : 0;
+        for (int i = 0; i < count; i++) {
             float x = p.x[i] * density, y = p.y[i] * density, r = p.r[i] * density;
             float reach = r * BLUR_REACH;
             if (x + reach < left || x - reach > right || y + reach < top || y - reach > bottom) continue;
             BOX.set(x - reach, y - reach, x + reach, y + reach);
-            DUST.setAlpha(Math.round(255f * p.alpha(i)));
+            DUST.setAlpha(Math.min(255, Math.round(strong * p.alpha(i))));
             canvas.drawBitmap(sSprite, null, BOX, DUST);
         }
         canvas.restore();
@@ -567,6 +779,7 @@ public final class Frost {
         double spread = 2 * (BLUR * BLUR + 0.25);
         double peak = 1 - Math.exp(-1 / (2.0 * BLUR * BLUR));
         int[] pixels = new int[SPRITE * SPRITE];
+        int color = Tint.of(Tone.SPECKS, FrostParticles.COLOR) & 0x00FFFFFF;
         for (int row = 0; row < SPRITE; row++) {
             for (int column = 0; column < SPRITE; column++) {
                 double dx = ((column + 0.5) / SPRITE * 2 - 1) * BLUR_REACH;
@@ -576,7 +789,7 @@ public final class Frost {
                 // The disc's edge is one pixel of the picture soft.
                 double disc = Math.max(0, Math.min(1, (1 - Math.sqrt(away)) * SPRITE / (2 * BLUR_REACH) + 0.5));
                 int alpha = (int) Math.round(255 * (disc + (1 - disc) * light));
-                pixels[row * SPRITE + column] = (alpha << 24) | (FrostParticles.COLOR & 0x00FFFFFF);
+                pixels[row * SPRITE + column] = (alpha << 24) | color;
             }
         }
         return Bitmap.createBitmap(pixels, SPRITE, SPRITE, Bitmap.Config.ARGB_8888);
@@ -587,15 +800,37 @@ public final class Frost {
      * Instagram, which may read it, or set another one on it: then it paints that.
      */
     private static final class Tile extends ColorDrawable {
+        /** A page; a part of one in a sheet's colour; only the dust; a window; what hides something in one. */
+        static final int PAGE = 0, SHEETS = 1, DUST = 2, WINDOW = 3, COVER = 4;
+
         private final int color;
+        private int kind;
+        private boolean inside;
         private int left, top;
         /** Whether something is in front of it, where, and whether that hides all of it. */
         private boolean covered, hidden;
         private int coverTop, coverHeight;
 
-        Tile(int color) {
+        Tile(int color, int kind) {
             super(color);
             this.color = color;
+            this.kind = kind;
+        }
+
+        /** For {@link DebugBridge}. */
+        @Override
+        public String toString() {
+            return "Tile kind " + kind;
+        }
+
+        /** What it is over a page: solid if it hides something, otherwise a window, or nothing within one. */
+        void judge(View view, boolean inside) {
+            if (color == Color.TRANSPARENT) return;
+            this.inside = inside;
+            int now = isCovering(view) ? COVER : inside ? DUST : WINDOW;
+            if (now == kind) return;
+            kind = now;
+            invalidateSelf();
         }
 
         /** The view this is behind, itself or as a part of its background. */
@@ -606,7 +841,7 @@ public final class Frost {
         }
 
         boolean isSolid() {
-            return Color.alpha(getColor()) == 255;
+            return Color.alpha(getColor()) == 255 && kind != DUST && kind != WINDOW;
         }
 
         /** Paint again if what is in front is not where it was. */
@@ -629,23 +864,31 @@ public final class Frost {
         public void draw(Canvas canvas) {
             View view = view();
             View window = view == null ? null : view.getRootView();
-            if (window == null || window.getWidth() == 0 || getColor() != color || !isOn()) {
+            if (window == null || window.getWidth() == 0 || getColor() != color) {
                 super.draw(canvas);
                 return;
             }
             view.getLocationInWindow(AT);
             left = AT[0];
             top = AT[1];
-            boolean page = color != SHEET && color != Color.TRANSPARENT;
-            if (!page) super.draw(canvas);
+            boolean page = kind == PAGE;
+            if (kind == SHEETS) super.draw(canvas);
+            else if (kind == WINDOW) fill(canvas, Glass.pane(Tone.SHEET));
+            else if (kind == COVER) fill(canvas, Tint.window(Tone.SHEET));
             // Never nothing: a window is not wiped between two frames, so when what is in front
             // moves away before this is painted again, the last frame's text would stay there.
-            else if (covered) canvas.drawRect(getBounds(), UNDER);
-            if (hidden) return;
+            else if (page && covered) canvas.drawRect(getBounds(), UNDER);
+            Front front = WINDOWS.get(window);
+            if (hidden || front != null && front.isSmall) return;
             canvas.save();
             if (covered) canvas.clipOutRect(-left, coverTop - top, window.getWidth(), coverTop + coverHeight - top);
             of(window).paint(canvas, left, top, getBounds(), page);
             canvas.restore();
+        }
+
+        private void fill(Canvas canvas, int with) {
+            FILL.setColor(with);
+            canvas.drawRect(getBounds(), FILL);
         }
     }
 }

@@ -160,8 +160,10 @@ public class Harness {
             last = height;
         }
         check("all of it", last == 540 && Cellar.vaultWidth(504) == 384);
-        check("said aloud", Cellar.describe(48, "Focus is on").equals("48 quiet chats. Focus is on. Open your day")
-                && Cellar.describe(1, null).equals("1 quiet chat. Open your day"));
+        check("said aloud", Cellar.describe(true, 48, "Focus is on").equals("48 quiet chats. Focus is on. Open your day")
+                && Cellar.describe(false, 1, null).equals("1 quiet chat. Open your day")
+                && Cellar.describe(true, 0, null).equals("Cellar. Open your day")
+                && Cellar.describe(false, 0, null).equals("Stickers. Open your day"));
     }
 
     static int[] picture(int... colors) {
@@ -207,14 +209,17 @@ public class Harness {
         check("not in the light theme", Colors.fieldColor(pack(0xFFF3F5F7)) == pack(0xFFF3F5F7));
         check("not when see-through already", Colors.fieldColor(pack(0x3325282D)) == pack(0x3325282D));
         check("not a colour of another colour space", Colors.fieldColor(pack(0xFF25282D) | 1L) == (pack(0xFF25282D) | 1L));
-        check("the page's own colour gives way to the frost", Colors.pageColor(pack(0xFF0C1014)) == 0L);
+        check("the page's own colour gives way to the one behind it", Colors.pageColor(pack(0xFF0C1014)) == 0L);
         check("a grey turns to the frost, as solid as before",
                 Colors.pageColor(pack(0xFF191C1F)) == pack(0xFF111D21) && Colors.pageColor(pack(0xFF25282D)) == pack(0xFF192931));
         check("a colour does not", Colors.pageColor(pack(0xFF2456E8)) == pack(0xFF2456E8) && Colors.pageColor(pack(0xFF401010)) == pack(0xFF401010));
         check("nor a see-through one", Colors.pageColor(pack(0x800C1014)) == pack(0x800C1014));
         check("nor white", Colors.pageColor(pack(0xFFFFFFFF)) == pack(0xFFFFFFFF));
+        check("a circle's grey turns as well", Colors.circleColor(pack(0xFF25282D)) == pack(0xFF192931));
+        check("but not to nothing, nor its colour", Colors.circleColor(pack(0xFF0C1014)) == pack(0xFF0C1014)
+                && Colors.circleColor(pack(0xFF2456E8)) == pack(0xFF2456E8) && Colors.circleColor(pack(0xFF25282D) | 1L) == (pack(0xFF25282D) | 1L));
         Config.frost = false;
-        check("nor any with the frost off", Colors.pageColor(pack(0xFF0C1014)) == pack(0xFF0C1014));
+        check("also with nothing rising over it", Colors.pageColor(pack(0xFF0C1014)) == 0L);
         Config.glass = false;
         check("not with the switch off", Colors.fieldColor(pack(0xFF25282D)) == pack(0xFF25282D));
     }
@@ -245,6 +250,9 @@ STUBS = {
     "Color.java": "package android.graphics; public class Color { public static int alpha(int c) { return c >>> 24; }"
                   "public static int red(int c) { return c >> 16 & 255; } public static int green(int c) { return c >> 8 & 255; }"
                   "public static int blue(int c) { return c & 255; } }",
+    # The theme's colour is test_theme.py's.
+    "Tint.java": "package com.frostagram.extension; class Tint { static int themed(Tone t, int c) { return c; } static boolean isPicked(int c) { return false; } }",
+    "Tone.java": "package com.frostagram.extension; enum Tone { SHEET, FIELD, TAB }",
     "SystemClock.java": "package android.os; public class SystemClock { public static long elapsedRealtime() { return 0; } }",
 }
 
@@ -268,13 +276,14 @@ class MessagesPageTests(unittest.TestCase):
             frost = (SRC / "Frost.java").read_text(encoding="utf-8")
             rules = [re.search(pattern, glass, re.S).group(0) for pattern in (
                 r"private static final int FIELD = [^;]+;",
+                r"private static final int SHEETS = [^;]+;",
                 r"static int grey\(.*?\n    \}",
                 r"public static long fieldColor\(.*?\n    \}",
                 r"static boolean isDark\(.*?\n    \}")] + [
                 re.search(pattern, frost, re.S).group(0) for pattern in (
                     r"static final int PAGE = [^;]+;",
-                    r"static boolean isOn\(.*?\n    \}",
                     r"public static long pageColor\(.*?\n    \}",
+                    r"public static long circleColor\(.*?\n    \}",
                     r"static boolean isPage\(.*?\n    \}")]
             (build / "Colors.java").write_text(
                 "package com.frostagram.extension; import android.graphics.Color; class Colors {\n"
