@@ -54,9 +54,9 @@ final class CellarGlide extends View {
         return new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
     }
 
-    /** Whether this draws the cellar for now. */
+    /** Whether this draws the cellar for now: as long as it is there, or there would be two of it. */
     boolean isDrawing() {
-        return moves || before != null;
+        return getVisibility() == VISIBLE;
     }
 
     /** Whether somebody could see it move. */

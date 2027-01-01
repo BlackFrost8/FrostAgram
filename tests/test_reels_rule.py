@@ -28,6 +28,8 @@ class SharedPreferences {
         void apply() {}
     }
 }
+// What a new installation starts with is test_first_run.py's.
+class FirstRun { static void settle(SharedPreferences prefs) {} }
 class Timer { static Set<String> open = new HashSet<>(); static boolean unlocks(String key) { return open.contains(key); } }
 public class Harness {
     static void check(String what, boolean ok) { if (!ok) throw new AssertionError(what); }

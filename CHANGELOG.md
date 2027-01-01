@@ -2,6 +2,19 @@
 
 Everything up to `v458-0-0-58-163` is from FeurStagram, which FrostAgram is based on.
 
+## 1.2 (January 2027)
+
+Built for Instagram 458.0.0.58.163.
+
+### Changed
+
+- A new install starts in Cold Cellar with every chat resting in it, watched stories hidden, and typing
+  and story views kept private. Updates keep your settings.
+
+### Fixed
+
+- Two lanterns in the cellar after changing what stands in it.
+
 ## 1.1 (January 2027)
 
 Built for Instagram 458.0.0.58.163.

@@ -180,7 +180,8 @@ class ReleaseVersionTests(unittest.TestCase):
     def test_version_is_the_same_everywhere(self):
         version = constant('VERSION', (SOURCE / 'Project.java').read_text(encoding='utf-8')).strip('"')
         gradle = re.search(r'^version = (\S+)$', (ROOT / 'gradle.properties').read_text(encoding='utf-8'), re.M).group(1)
-        changes = re.search(r'^## (\S+)', (ROOT / 'CHANGELOG.md').read_text(encoding='utf-8'), re.M).group(1)
+        # What is still to come is on top of it until the next version.
+        changes = re.search(r'^## (?!Unreleased)(\S+)', (ROOT / 'CHANGELOG.md').read_text(encoding='utf-8'), re.M).group(1)
         self.assertEqual((version + '.0', version), (gradle, changes))
 
 

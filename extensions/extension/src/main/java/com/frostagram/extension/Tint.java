@@ -289,6 +289,7 @@ public final class Tint {
         if (sRead) return;
         // Not Config's way: there is no application yet to ask.
         SharedPreferences prefs = context.getSharedPreferences(Config.PREFS, Context.MODE_PRIVATE);
+        FirstRun.settle(prefs);
         int color = Shade.readable((int) prefs.getLong(KEY, Shade.CYAN & 0xFFFFFFFFL));
         int[] own = Tone.read(prefs.getString(TONES, ""));
         boolean vivid = prefs.getBoolean(VIVID, false);

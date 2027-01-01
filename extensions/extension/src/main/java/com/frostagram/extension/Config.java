@@ -67,6 +67,7 @@ public final class Config {
     private static synchronized void settleDefaults(SharedPreferences prefs) {
         if (sDefaultsSettled) return;
         sDefaultsSettled = true;
+        FirstRun.settle(prefs);
         try {
             int settled = prefs.getInt(DEFAULTS_KEY, 0);
             if (settled >= 3) return;

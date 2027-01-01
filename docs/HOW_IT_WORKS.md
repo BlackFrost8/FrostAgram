@@ -23,6 +23,14 @@ opens the settings, full screen: a cellar wall with an alcove for each page
 hook installs the navigation-tab/Notes/Instants hiders, the hidden-tab swipe
 skipper and the cold-start landing-page redirect.
 
+## A new installation
+`FirstRun.java` holds what a new installation starts with where that is not the default in `Config`: Cold Cellar with
+*Quiet everyone*, its colours, and a few switches. It is written into the preferences once, as if it had been chosen there,
+before the first setting is read (by `Tint`, which comes before there is an application, or by `Config`). Only empty
+preferences are new: every version so far wrote something down at its first start, so an update changes nothing. To change
+the setup, change that file, not the defaults, which count for everybody who never touched a switch.
+`tests/test_first_run.py` covers it.
+
 ## Cold Cellar
 When Cold Cellar is enabled, or Notes are blocked or behind their button, the Direct inbox uses Instagram's
 view-based list renderer, including on accounts assigned the fully Compose inbox.
@@ -636,6 +644,7 @@ FrostAgram/
         ├── HiddenTabSwipeSkipper.java  # Keeps swipes off hidden tabs' pages
         ├── Quoicouview.java      # Cold Cellar mode: inbox row hooks + story launch
         ├── StoriesTrayRow.java   # The inbox row type that holds the stories tray
+        ├── FirstRun.java         # How a new installation is set up
         ├── Tutorial.java         # The pages somebody new sees first
         ├── TutorialStage.java    # The cellar on them
         ├── QuoicouviewIntro.java # One-time card presenting Cold Cellar mode

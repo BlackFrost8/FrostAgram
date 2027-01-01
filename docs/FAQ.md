@@ -38,8 +38,13 @@ have to build that one yourself.
 
 ## Does it block Instagram's tracking?
 
-It blocks the usage reports Instagram sends, and that's on by default. Read receipts and story views have
-their own switches under *Privacy*.
+It blocks the usage reports Instagram sends, and that's on by default. Read receipts, typing and story views
+have their own switches under *Privacy*. On a new install the last two are already hidden.
+
+## Where did my chats go?
+
+A new install starts with *Quiet everyone* on: a chat shows up once it has a new message, and the button at
+the lower right lists them all. To get the normal list back, turn it off under *Quiet chats*.
 
 ## Does it save data?
 

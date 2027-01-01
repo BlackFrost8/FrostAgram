@@ -43,6 +43,8 @@ final class Tutorial extends LinearLayout {
     /** Shown by itself, as opposed to from the settings, which restart Instagram when they are left. */
     private final boolean first;
     private final Runnable then;
+    /** Whether it is a new installation, still in the colours that come with it. */
+    private final boolean fresh;
 
     private final LinearLayout middle;
     private final FrameLayout scene, words;
@@ -101,6 +103,7 @@ final class Tutorial extends LinearLayout {
         this.dialog = dialog;
         this.first = first;
         this.then = then;
+        fresh = first && Tint.now().isSame(FirstRun.look());
         setOrientation(VERTICAL);
         setBackground(Frost.page(Settings.SURFACE));
         Settings.applyPageInsets(this, 12, 0, 620);
@@ -165,7 +168,8 @@ final class Tutorial extends LinearLayout {
 
         LinearLayout quiet = addPage();
         title(quiet, "Quiet chats");
-        body(quiet, "A chat you make quiet rests in the cellar and comes back with a new message.");
+        body(quiet, QuietChats.isEveryone() ? "All chats rest in the cellar until they have a new message. The button at the lower right lists them."
+                : "A chat you make quiet rests in the cellar and comes back with a new message.");
 
         if (!Tint.isAvailable()) return;
         LinearLayout color = addPage();
@@ -177,9 +181,7 @@ final class Tutorial extends LinearLayout {
                 spot.setContentDescription(ThemeSettings.NAMES[j]);
                 spot.follow(Tint.color());
                 spot.setOnClickListener(v -> {
-                    // Whatever has a colour of its own by now keeps it.
-                    Tint.show(spot.color, false);
-                    Tint.save();
+                    pick(spot.color);
                     recolor();
                 });
                 spots.add(spot);
@@ -189,6 +191,16 @@ final class Tutorial extends LinearLayout {
             if (i == 0) lp.topMargin = Settings.dp(activity, 4);
             color.addView(row, lp);
         }
+    }
+
+    /** What has a colour of its own by now keeps it, unless that only came with the colours of a new installation. */
+    private void pick(int color) {
+        if (fresh && color == FirstRun.look().color) {
+            Tint.take(FirstRun.look());
+            return;
+        }
+        Tint.show(color, fresh);
+        Tint.save();
     }
 
     private LinearLayout addPage() {
@@ -238,7 +250,7 @@ final class Tutorial extends LinearLayout {
         row.setGravity(Gravity.CENTER);
         row.setPadding(Settings.dp(activity, 12), 0, 0, 0);
         TextView label = new TextView(activity);
-        label.setText("Turn it on");
+        label.setText(cellar ? "On" : "Off");
         label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f);
         label.setTextColor(Settings.ON_SURFACE);
         label.setTypeface(Settings.typeface(activity, Settings.MEDIUM));
@@ -248,6 +260,7 @@ final class Tutorial extends LinearLayout {
         cellarSwitch.setContentDescription("Cold Cellar");
         cellarSwitch.setOnCheckedChangeListener((button, on) -> {
             cellar = on;
+            label.setText(on ? "On" : "Off");
             stage.setLit(on);
             say();
         });

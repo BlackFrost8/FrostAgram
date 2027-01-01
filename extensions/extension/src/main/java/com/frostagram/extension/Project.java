@@ -6,7 +6,7 @@ package com.frostagram.extension;
  */
 final class Project {
 
-    static final String NAME = "FrostAgram", VERSION = "1.1";
+    static final String NAME = "FrostAgram", VERSION = "1.2";
 
     /**
      * The GitHub repository whose releases are updates of this app, "owner/name". While it is empty
